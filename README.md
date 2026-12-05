@@ -1,36 +1,118 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sydney Care
+
+**Personalised aged care support at home and in the community.**
+
+Sydney Care is a Next.js marketing site for an aged-care provider offering home and community
+support, retirement living and residential aged care. The visual direction and content structure
+are inspired by the [Bolton Clarke](https://www.boltonclarke.com.au/) reference site.
+
+---
+
+## Overview
+
+- Thoughtful, personalised support that helps people feel safe, connected and confident.
+- A calm, warm brand system built around a cream/sage/gold palette.
+- A responsive hero section with clear calls to action and social proof.
+
+## Tech Stack
+
+| Layer      | Choice                                             |
+| ---------- | -------------------------------------------------- |
+| Framework  | Next.js 16.5 (App Router)                          |
+| UI         | React 19                                           |
+| Language   | TypeScript                                         |
+| Styling    | Tailwind CSS 4 (`@tailwindcss/turbopack`)          |
+| Compiler   | React Compiler                                     |
+| Linting    | ESLint (`eslint-config-next`)                      |
 
 ## Getting Started
 
-First, run the development server:
+Install dependencies and start the development server:
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run dev      # Start the development server
+npm run build    # Create a production build
+npm start        # Run the production build
+npm run lint     # Run ESLint
+```
 
-## Learn More
+## Project Structure
 
-To learn more about Next.js, take a look at the following resources:
+```
+src/
+├── app/
+│   ├── layout.tsx        # Root layout, fonts and metadata
+│   ├── page.tsx          # Home route
+│   ├── globals.css       # Brand tokens and font wiring
+│   └── favicon.ico
+└── components/
+    └── home/
+        ├── page.tsx            # Hero section (headline, CTAs, social proof)
+        ├── Navbar.tsx          # Top navigation bar and wordmark
+        ├── WelcomeSection.tsx  # "Welcome" intro section
+        ├── ServicesSection.tsx # Services grid (6 cards)
+        ├── WhyChooseUsSection.tsx # "Why families choose us" pillars
+        ├── ProcessSection.tsx     # Getting-started steps
+        ├── ServiceAreaSection.tsx # Service area / coverage
+        ├── ActionCardsSection.tsx # Rights & safety / referrals cards
+        ├── TestimonialsSection.tsx # Testimonial carousel
+        ├── TeamSection.tsx        # Team members grid
+        ├── BlogSection.tsx        # Blog post cards
+        ├── WellnessCtaBanner.tsx  # Full-width call-to-action banner
+        └── CareHeartIcon.tsx      # Shared heart icon
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Design System
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Brand tokens are defined in `src/app/globals.css` via Tailwind's `@theme`.
 
-## Deploy on Vercel
+| Token               | Value     | Usage                 |
+| ------------------- | --------- | --------------------- |
+| `brand-cream`       | `#f4f1ea` | Page background       |
+| `brand-dark`        | `#1e5245` | Primary text/buttons  |
+| `brand-darkHover`   | `#163f35` | Button hover state    |
+| `brand-sage`        | `#9dbbae` | Accents and icons     |
+| `brand-gold`        | `#b89f5d` | Eyebrow rule          |
+| `brand-text`        | `#2a3632` | Body text             |
+| `brand-muted`       | `#7d8a85` | Secondary text        |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+**Fonts** (loaded with `next/font`):
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Plus Jakarta Sans** — `font-sans`, used for UI and body copy.
+- **Playfair Display** — `font-serif`, used for the wordmark.
+
+## Hero Section
+
+`src/components/home/page.tsx` contains the `HeroPage` component, which includes:
+
+- A headline — *Support that makes life better* — with a supporting subheadline.
+- Primary ("Explore our services") and secondary ("Make An Enquiry") buttons.
+- Client-avatar social proof with a 5-star rating.
+- A portrait image with a floating "Support built around you" card.
+
+The top navigation — wordmark, Home / About Us / Services / Blog links and a "Contact Us"
+call-to-action — is a separate `Navbar` component in `src/components/home/Navbar.tsx`.
+
+## Services
+
+The site is structured around the three core aged-care offerings:
+
+1. **Home and Community Support** — home nursing, assistance and allied health.
+2. **Retirement Living** — independent to low-care lifestyle communities.
+3. **Residential Aged Care** — medium to high care with 24/7 nursing.
+
+Specialised services include specialist dementia support, respite and palliative care, veterans
+support, and digital independence tools.
+
+## Reference
+
+Content and visual direction are inspired by [Bolton Clarke](https://www.boltonclarke.com.au/).

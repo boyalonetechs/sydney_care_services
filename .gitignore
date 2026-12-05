@@ -17,6 +17,9 @@
 /.next/
 /out/
 
+# public assets
+/public/
+
 # production
 /build
 

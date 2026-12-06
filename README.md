@@ -54,6 +54,8 @@ src/
 │   ├── page.tsx          # Home route
 │   ├── about/
 │   │   └── page.tsx      # About route
+│   ├── blog/
+│   │   └── page.tsx      # Blog archive route
 │   ├── globals.css       # Brand tokens and font wiring
 │   └── favicon.ico
 └── components/
@@ -65,6 +67,8 @@ src/
     │   ├── OurStorySection.tsx    # Story intro + stats
     │   ├── MissionVisionSection.tsx # Mission & vision cards
     │   └── AppointmentSection.tsx # Appointment request form
+    ├── blog/
+    │   └── BlogArchivePage.tsx # Blog archive listing
     └── home/
         ├── page.tsx            # Hero section (headline, CTAs, social proof)
         ├── WelcomeSection.tsx  # "Welcome" intro section

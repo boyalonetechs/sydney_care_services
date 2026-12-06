@@ -58,6 +58,8 @@ src/
 │   │   └── page.tsx      # Blog archive route
 │   ├── contact/
 │   │   └── page.tsx      # Contact route
+│   ├── team/
+│   │   └── page.tsx      # Team route
 │   ├── globals.css       # Brand tokens and font wiring
 │   └── favicon.ico
 └── components/
@@ -75,6 +77,11 @@ src/
     ├── contact/
     │   ├── ContactPageSection.tsx   # Contact hero + message form
     │   └── DedicatedSupportSection.tsx # Email / phone / visit cards
+    ├── team/
+    │   ├── TeamHeroSection.tsx      # Team hero
+    │   ├── AboutTeamBanner.tsx      # Team intro banner
+    │   ├── TeamValuesSection.tsx    # Team values cards
+    │   └── TeamDirectorySection.tsx # Team member directory
     └── home/
         ├── page.tsx            # Hero section (headline, CTAs, social proof)
         ├── WelcomeSection.tsx  # "Welcome" intro section

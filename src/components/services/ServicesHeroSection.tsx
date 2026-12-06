@@ -29,7 +29,7 @@ export default function ServicesHeroSection() {
           <div className="lg:col-span-6">
             <div className="overflow-hidden rounded-[26px] bg-stone-200">
               <img
-                src="/services/service_hero.jpg"
+                src="https://ik.imagekit.io/tabletalk/syndeycare/services/service_hero.jpg"
                 alt="Smiling caregiver supporting an older woman seated at a table"
                 className="aspect-[4/4.3] w-full object-cover object-top"
               />

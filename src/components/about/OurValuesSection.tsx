@@ -13,7 +13,7 @@ const VALUES: ValueItem[] = [
     description:
       "We support older people to make informed decisions, exercise choice and maintain control over their daily lives.",
     image:
-      "/about/value1.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/about/value1.png",
     alt: "Caregiver supporting an older adult with reassurance and warmth",
   },
   {
@@ -22,7 +22,7 @@ const VALUES: ValueItem[] = [
     description:
       "We provide compassionate, respectful and inclusive care that values every individual's privacy, identity, culture and dignity without discrimination.",
     image:
-      "/about/value2.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/about/value2.png",
     alt: "Support worker speaking attentively with a woman seated in a wheelchair",
   },
   {
@@ -31,7 +31,7 @@ const VALUES: ValueItem[] = [
     description:
       "We listen, value individual differences and encourage inclusive, respectful and culturally sensitive communication with everyone.",
     image:
-      "/about/value3.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/about/value3.png",
     alt: "Clinician assisting a seated woman with attentive care",
   },
   {
@@ -40,7 +40,7 @@ const VALUES: ValueItem[] = [
     description:
       "We build trust through reliable service delivery, honest communication, consistent care arrangements and accountability for our actions.",
     image:
-      "/about/value4.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/about/value4.png",
     alt: "Healthcare specialist smiling alongside an older gentleman using a walker",
   },
 ];

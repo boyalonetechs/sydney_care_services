@@ -11,7 +11,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Stephen Onyekwere",
     role: "Director",
     image:
-      "/home/team1.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/team1.png",
     bgClass: "bg-neutral-200",
     linkedinUrl: "https://linkedin.com",
   },
@@ -19,7 +19,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Izuchi Aguwa",
     role: "Operation Manager",
     image:
-      "/home/team2.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/team2.png",
     bgClass: "bg-neutral-700",
     linkedinUrl: "https://linkedin.com",
   },
@@ -27,7 +27,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Babra Mutanda",
     role: "Clinical Manager",
     image:
-      "/home/team3.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/team3.png",
     bgClass: "bg-stone-200",
     linkedinUrl: "https://linkedin.com",
   },
@@ -35,7 +35,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Amarachi Mirian",
     role: "Clinical Coordinator",
     image:
-      "/home/team4.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/team4.png",
     bgClass: "bg-slate-600",
     linkedinUrl: "https://linkedin.com",
   },
@@ -43,7 +43,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Amarachi Benadeth",
     role: "Operations Manager",
     image:
-      "/home/team5.jpg",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/team5.jpg",
     bgClass: "bg-stone-300",
     linkedinUrl: "https://linkedin.com",
   },
@@ -51,7 +51,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Orji Vivian",
     role: "Compliance Manager",
     image:
-      "/home/team6.jpg",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/team6.jpg",
     bgClass: "bg-amber-950/30",
     linkedinUrl: "https://linkedin.com",
   },

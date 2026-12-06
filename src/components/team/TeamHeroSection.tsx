@@ -28,7 +28,7 @@ export default function TeamHeroSection() {
           <div className="lg:col-span-6">
             <div className="overflow-hidden rounded-[26px] bg-stone-200">
               <img
-                src="/team/team.png"
+                src="https://ik.imagekit.io/tabletalk/syndeycare/team/team.png"
                 alt="Smiling team of healthcare professionals in teal scrubs"
                 className="aspect-[4/4.3] w-full object-cover object-top"
               />

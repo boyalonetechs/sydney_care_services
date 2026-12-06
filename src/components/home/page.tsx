@@ -5,11 +5,11 @@ import Navbar from "@/components/Navbar";
 import CareHeartIcon from "@/components/CareHeartIcon";
 
 const CLIENT_AVATARS = [
-  "/home/avatar1.png",
-  "/home/avatar2.png",
-  "/home/avatar3.png",
-  "/home/avatar4.png",
-  "/home/avatar5.png",
+  "https://ik.imagekit.io/tabletalk/syndeycare/home/avatar1.png",
+  "https://ik.imagekit.io/tabletalk/syndeycare/home/avatar2.png",
+  "https://ik.imagekit.io/tabletalk/syndeycare/home/avatar3.png",
+  "https://ik.imagekit.io/tabletalk/syndeycare/home/avatar4.png",
+  "https://ik.imagekit.io/tabletalk/syndeycare/home/avatar5.png",
 ];
 
 export default function HeroPage() {
@@ -102,7 +102,7 @@ export default function HeroPage() {
               <div className="relative w-full max-w-[530px]">
                 <div className="overflow-hidden rounded-[28px] aspect-[4/4.3] bg-stone-200 shadow-sm">
                   <img
-                    src="/home/hero.jpg"
+                    src="https://ik.imagekit.io/tabletalk/syndeycare/home/hero.jpg"
                     alt="Carer walking alongside a senior woman indoors"
                     className="w-full h-full object-cover object-center"
                   />

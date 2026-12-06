@@ -31,7 +31,7 @@ export default function AppointmentSection() {
   return (
     <section className="relative flex min-h-[560px] w-full items-center overflow-hidden bg-neutral-900 py-16 md:min-h-[640px] md:py-20">
       <img
-        src="/about/appointment.jpg"
+        src="https://ik.imagekit.io/tabletalk/syndeycare/about/appointment.jpg"
         alt="Older man seated outdoors on a park bench in calm natural light"
         className="absolute inset-0 h-full w-full object-cover object-left"
       />

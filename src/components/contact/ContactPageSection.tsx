@@ -64,7 +64,7 @@ export default function ContactPageSection() {
 
                 <div className="mt-5 flex items-center gap-3.5">
                   <img
-                    src="https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&w=160&q=85"
+                    src="https://ik.imagekit.io/tabletalk/syndeycare/home/avatar3.png"
                     alt="Dr. Olivia Bennett"
                     className="h-11 w-11 rounded-full object-cover object-top"
                   />

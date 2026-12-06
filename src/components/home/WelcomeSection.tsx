@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 const CLIENT_PHOTO =
-  "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=120&h=120&fit=crop&crop=face";
+  "https://ik.imagekit.io/tabletalk/syndeycare/home/avatar1.png";
 
 export default function WelcomeSection() {
   return (

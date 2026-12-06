@@ -16,7 +16,7 @@ const TESTIMONIALS: Testimonial[] = [
     author: "James Anderson",
     role: "Family Member",
     image:
-      "/home/testmonial.jpg",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/testmonial.jpg",
   },
   {
     quote:
@@ -24,7 +24,7 @@ const TESTIMONIALS: Testimonial[] = [
     author: "Claire Mitchell",
     role: "Daughter & Carer",
     image:
-      "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=900&q=85",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/avatar2.png",
   },
 ];
 

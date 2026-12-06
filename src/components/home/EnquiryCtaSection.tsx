@@ -2,19 +2,19 @@ import Link from "next/link";
 
 const PORTRAITS = [
   {
-    src: "/home/ready1.png",
+    src: "https://ik.imagekit.io/tabletalk/syndeycare/home/ready1.png",
     alt: "Smiling older gentleman",
   },
   {
-    src: "/home/ready2.png",
+    src: "https://ik.imagekit.io/tabletalk/syndeycare/home/ready2.png",
     alt: "Smiling senior woman",
   },
   {
-    src: "/home/ready3.png",
+    src: "https://ik.imagekit.io/tabletalk/syndeycare/home/ready3.png",
     alt: "Warm portrait of an older woman",
   },
   {
-    src: "/home/ready4.png",
+    src: "https://ik.imagekit.io/tabletalk/syndeycare/home/ready4.png",
     alt: "Portrait of a senior man",
   },
 ];

@@ -12,28 +12,28 @@ const TEAM_MEMBERS: TeamMember[] = [
     name: "Stephen Onyekwere",
     role: "Director",
     image:
-      "/home/team1.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/team1.png",
     bgClass: "bg-neutral-200",
   },
   {
     name: "Izuchi Aguwa",
     role: "Operation Manager",
     image:
-      "/home/team2.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/team2.png",
     bgClass: "bg-neutral-700",
   },
   {
     name: "Babra Mutanda",
     role: "Clinical Manager",
     image:
-      "/home/team3.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/team3.png",
     bgClass: "bg-stone-200",
   },
   {
     name: "Amarachi Mirian Aguwa",
     role: "Clinical Coordinator",
     image:
-      "/home/team4.png",
+      "https://ik.imagekit.io/tabletalk/syndeycare/home/team4.png",
     bgClass: "bg-slate-600",
   },
 ];

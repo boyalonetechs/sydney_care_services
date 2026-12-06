@@ -34,7 +34,7 @@ export default function WhyChooseUsSection() {
           <div className="lg:col-span-6">
             <div className="overflow-hidden rounded-[26px] bg-neutral-100">
               <img
-                src="/home/choose.jpg"
+                src="https://ik.imagekit.io/tabletalk/syndeycare/home/choose.jpg"
                 alt="Caregiver smiling while speaking with a senior woman next to a wheelchair"
                 className="aspect-[4/4.6] w-full object-cover object-top"
               />

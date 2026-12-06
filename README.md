@@ -55,6 +55,7 @@ src/
 │   ├── globals.css       # Brand tokens and font wiring
 │   └── favicon.ico
 └── components/
+    ├── Footer.tsx          # Site footer (navigation, socials, newsletter)
     └── home/
         ├── page.tsx            # Hero section (headline, CTAs, social proof)
         ├── Navbar.tsx          # Top navigation bar and wordmark
@@ -68,6 +69,7 @@ src/
         ├── TeamSection.tsx        # Team members grid
         ├── BlogSection.tsx        # Blog post cards
         ├── WellnessCtaBanner.tsx  # Full-width call-to-action banner
+        ├── EnquiryCtaSection.tsx  # Enquiry call-to-action
         └── CareHeartIcon.tsx      # Shared heart icon
 ```
 

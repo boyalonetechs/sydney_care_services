@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, Playfair_Display } from "next/font/google";
+import Footer from "@/components/Footer";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -29,6 +30,7 @@ export default function RootLayout({
     <html lang="en" className={`${plusJakarta.variable} ${playfair.variable}`}>
       <body className="font-sans antialiased bg-brand-cream text-brand-text">
         {children}
+        <Footer />
       </body>
     </html>
   );

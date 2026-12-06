@@ -9,6 +9,7 @@ import TestimonialsSection from "@/components/home/TestimonialsSection";
 import TeamSection from "@/components/home/TeamSection";
 import BlogSection from "@/components/home/BlogSection";
 import WellnessCtaBanner from "@/components/home/WellnessCtaBanner";
+import EnquiryCtaSection from "@/components/home/EnquiryCtaSection";
 
 export default function Home() {
   return (
@@ -24,6 +25,7 @@ export default function Home() {
       <TeamSection />
       <BlogSection />
       <WellnessCtaBanner />
+      <EnquiryCtaSection />
     </>
   );
 }

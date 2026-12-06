@@ -52,13 +52,21 @@ src/
 ├── app/
 │   ├── layout.tsx        # Root layout, fonts and metadata
 │   ├── page.tsx          # Home route
+│   ├── about/
+│   │   └── page.tsx      # About route
 │   ├── globals.css       # Brand tokens and font wiring
 │   └── favicon.ico
 └── components/
     ├── Footer.tsx          # Site footer (navigation, socials, newsletter)
+    ├── Navbar.tsx          # Shared responsive nav + mobile hamburger menu
+    ├── CareHeartIcon.tsx   # Shared heart icon
+    ├── about/
+    │   ├── AboutHeroSection.tsx   # About hero
+    │   ├── OurStorySection.tsx    # Story intro + stats
+    │   ├── MissionVisionSection.tsx # Mission & vision cards
+    │   └── AppointmentSection.tsx # Appointment request form
     └── home/
         ├── page.tsx            # Hero section (headline, CTAs, social proof)
-        ├── Navbar.tsx          # Top navigation bar and wordmark
         ├── WelcomeSection.tsx  # "Welcome" intro section
         ├── ServicesSection.tsx # Services grid (6 cards)
         ├── WhyChooseUsSection.tsx # "Why families choose us" pillars
@@ -69,8 +77,7 @@ src/
         ├── TeamSection.tsx        # Team members grid
         ├── BlogSection.tsx        # Blog post cards
         ├── WellnessCtaBanner.tsx  # Full-width call-to-action banner
-        ├── EnquiryCtaSection.tsx  # Enquiry call-to-action
-        └── CareHeartIcon.tsx      # Shared heart icon
+        └── EnquiryCtaSection.tsx  # Enquiry call-to-action
 ```
 
 ## Design System

@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import Navbar from "./Navbar";
-import CareHeartIcon from "./CareHeartIcon";
+import Navbar from "@/components/Navbar";
+import CareHeartIcon from "@/components/CareHeartIcon";
 
 const CLIENT_AVATARS = [
   "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=100&h=100&fit=crop&crop=face",
@@ -15,7 +15,7 @@ const CLIENT_AVATARS = [
 export default function HeroPage() {
   return (
     <div className="min-h-screen flex flex-col bg-brand-cream">
-      <Navbar />
+      <Navbar active="home" />
 
       <main className="flex-1 flex items-center py-12 md:py-16 lg:py-20">
         <div className="max-w-[1240px] mx-auto px-6 md:px-12 w-full">

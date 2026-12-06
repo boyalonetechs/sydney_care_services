@@ -56,6 +56,8 @@ src/
 │   │   └── page.tsx      # About route
 │   ├── blog/
 │   │   └── page.tsx      # Blog archive route
+│   ├── contact/
+│   │   └── page.tsx      # Contact route
 │   ├── globals.css       # Brand tokens and font wiring
 │   └── favicon.ico
 └── components/
@@ -66,9 +68,13 @@ src/
     │   ├── AboutHeroSection.tsx   # About hero
     │   ├── OurStorySection.tsx    # Story intro + stats
     │   ├── MissionVisionSection.tsx # Mission & vision cards
+    │   ├── OurValuesSection.tsx   # Values grid with imagery
     │   └── AppointmentSection.tsx # Appointment request form
     ├── blog/
     │   └── BlogArchivePage.tsx # Blog archive listing
+    ├── contact/
+    │   ├── ContactPageSection.tsx   # Contact hero + message form
+    │   └── DedicatedSupportSection.tsx # Email / phone / visit cards
     └── home/
         ├── page.tsx            # Hero section (headline, CTAs, social proof)
         ├── WelcomeSection.tsx  # "Welcome" intro section

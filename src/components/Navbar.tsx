@@ -11,7 +11,7 @@ const NAV_ITEMS = [
   { key: "blog", label: "Blog", href: "/blog" },
 ] as const;
 
-export type NavKey = (typeof NAV_ITEMS)[number]["key"];
+export type NavKey = (typeof NAV_ITEMS)[number]["key"] | "contact";
 
 interface NavbarProps {
   active?: NavKey;

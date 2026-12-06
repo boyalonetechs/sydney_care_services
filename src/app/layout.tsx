@@ -19,6 +19,14 @@ export const metadata: Metadata = {
   title: "Care Services | Personalised Support",
   description:
     "Thoughtful, personalised support at home and in your community.",
+  icons: {
+    icon: [
+      {
+        url: "https://ik.imagekit.io/tabletalk/syndeycare/home/favicon.ico",
+        type: "image/png",
+      },
+    ],
+  },
 };
 
 export default function RootLayout({

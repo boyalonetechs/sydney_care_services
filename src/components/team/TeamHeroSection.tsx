@@ -28,7 +28,7 @@ export default function TeamHeroSection() {
           <div className="lg:col-span-6">
             <div className="overflow-hidden rounded-[26px] bg-stone-200">
               <img
-                src="https://images.unsplash.com/photo-1584515933487-779824d29309?auto=format&fit=crop&w=1000&q=85"
+                src="/team/team.png"
                 alt="Smiling team of healthcare professionals in teal scrubs"
                 className="aspect-[4/4.3] w-full object-cover object-top"
               />

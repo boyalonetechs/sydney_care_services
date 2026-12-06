@@ -18,8 +18,7 @@ const ARTICLES: Article[] = [
     date: "10 Dec 2026",
     category: "Memory&Dementia",
     title: "Stay Ahead of Health Challenges with Proactive Monitoring",
-    image:
-      "https://images.unsplash.com/photo-1576765608866-5b51046452be?auto=format&fit=crop&w=900&q=85",
+    image: "/home/blog3.png",
     alt: "Caregiver assisting an older man seated next to a wheelchair at home",
   },
   {
@@ -27,8 +26,7 @@ const ARTICLES: Article[] = [
     date: "14 Dec 2026",
     category: "Health&Wellness",
     title: "Your Guide to Smarter, Safer Long-Term Care",
-    image:
-      "https://images.unsplash.com/photo-1576765608535-5f04d1e3f289?auto=format&fit=crop&w=900&q=85",
+    image: "/home/blog2.png",
     alt: "Caregiver helping a senior woman walk indoors with support",
   },
   {
@@ -36,8 +34,7 @@ const ARTICLES: Article[] = [
     date: "20 Dec 2026",
     category: "Caregiver",
     title: "From Data Action: Chronic Care More Effective",
-    image:
-      "https://images.unsplash.com/photo-1581579438747-1dc8d17bbce4?auto=format&fit=crop&w=900&q=85",
+    image: "/home/blog1.png",
     alt: "Healthcare specialist speaking with a client in a bright care setting",
   },
 ];

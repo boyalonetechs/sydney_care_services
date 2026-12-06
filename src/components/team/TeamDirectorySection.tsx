@@ -11,7 +11,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Stephen Onyekwere",
     role: "Director",
     image:
-      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=700&q=85",
+      "/home/team1.png",
     bgClass: "bg-neutral-200",
     linkedinUrl: "https://linkedin.com",
   },
@@ -19,7 +19,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Izuchi Aguwa",
     role: "Operation Manager",
     image:
-      "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=700&q=85",
+      "/home/team2.png",
     bgClass: "bg-neutral-700",
     linkedinUrl: "https://linkedin.com",
   },
@@ -27,7 +27,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Babra Mutanda",
     role: "Clinical Manager",
     image:
-      "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?auto=format&fit=crop&w=700&q=85",
+      "/home/team3.png",
     bgClass: "bg-stone-200",
     linkedinUrl: "https://linkedin.com",
   },
@@ -35,7 +35,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Amarachi Mirian",
     role: "Clinical Coordinator",
     image:
-      "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=700&q=85",
+      "/home/team4.png",
     bgClass: "bg-slate-600",
     linkedinUrl: "https://linkedin.com",
   },
@@ -43,7 +43,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Amarachi Benadeth",
     role: "Operations Manager",
     image:
-      "https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=700&q=85",
+      "/home/team5.jpg",
     bgClass: "bg-stone-300",
     linkedinUrl: "https://linkedin.com",
   },
@@ -51,7 +51,7 @@ const DIRECTORY_MEMBERS: TeamMemberCard[] = [
     name: "Orji Vivian",
     role: "Compliance Manager",
     image:
-      "https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=700&q=85",
+      "/home/team6.jpg",
     bgClass: "bg-amber-950/30",
     linkedinUrl: "https://linkedin.com",
   },
@@ -93,7 +93,7 @@ export default function TeamDirectorySection() {
                 <img
                   src={member.image}
                   alt={member.name}
-                  className="aspect-[4/4.2] w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.02]"
+                  className="aspect-[4/4.2] w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]"
                 />
               </div>
 

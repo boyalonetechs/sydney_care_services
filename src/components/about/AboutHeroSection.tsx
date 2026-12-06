@@ -33,7 +33,7 @@ export default function AboutHeroSection() {
           <div className="lg:col-span-6">
             <div className="overflow-hidden rounded-[26px] bg-stone-200">
               <img
-                src="https://images.unsplash.com/photo-1584515933487-779824d29309?auto=format&fit=crop&w=1000&q=85"
+                src="/about/about_hero.jpg"
                 alt="Healthcare professional speaking kindly with an older woman seated outdoors on a park bench"
                 className="aspect-[4/4.3] w-full object-cover object-center"
               />

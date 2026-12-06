@@ -4,7 +4,7 @@ export default function WellnessCtaBanner() {
   return (
     <section className="relative flex min-h-[420px] w-full items-center justify-center overflow-hidden bg-neutral-900 py-20 md:min-h-[470px] md:py-24">
       <img
-        src="https://images.unsplash.com/photo-1584515933487-779824d29309?auto=format&fit=crop&w=1600&q=85"
+        src="/home/cta.jpg"
         alt="Clinician speaking attentively with an older adult during a care consultation"
         className="absolute inset-0 h-full w-full object-cover object-center"
       />

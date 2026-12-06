@@ -16,7 +16,7 @@ const BLOG_POSTS: BlogPost[] = [
     category: "Memory&Dementia",
     title: "Stay Ahead of Health Challenges with Proactive Monitoring",
     image:
-      "https://images.unsplash.com/photo-1576765608866-5b51046452be?auto=format&fit=crop&w=900&q=85",
+      "/home/blog1.png",
     alt: "Caregiver assisting an older man seated next to a wheelchair at home",
   },
   {
@@ -25,7 +25,7 @@ const BLOG_POSTS: BlogPost[] = [
     category: "Health&Wellness",
     title: "Your Guide to Smarter, Safer Long-Term Care",
     image:
-      "https://images.unsplash.com/photo-1576765608535-5f04d1e3f289?auto=format&fit=crop&w=900&q=85",
+      "/home/blog2.png",
     alt: "Caregiver helping a senior woman walk indoors with support",
   },
   {
@@ -34,7 +34,7 @@ const BLOG_POSTS: BlogPost[] = [
     category: "Caregiver",
     title: "From Data Action: Chronic Care More Effective",
     image:
-      "https://images.unsplash.com/photo-1581579438747-1dc8d17bbce4?auto=format&fit=crop&w=900&q=85",
+      "/home/blog3.png",
     alt: "Healthcare specialist talking with a client in a bright care setting",
   },
 ];
@@ -91,13 +91,13 @@ export default function BlogSection() {
             <Link
               key={post.slug}
               href={`/blog/${post.slug}`}
-              className="group flex flex-col overflow-hidden rounded-[22px] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_rgba(30,82,69,0.06)]"
+              className="group flex flex-col overflow-hidden rounded-[18px] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_rgba(30,82,69,0.06)]"
             >
               <div className="overflow-hidden bg-stone-200">
                 <img
                   src={post.image}
                   alt={post.alt}
-                  className="aspect-[4/2.7] w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
+                  className="aspect-[4/2.9] w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
                 />
               </div>
 

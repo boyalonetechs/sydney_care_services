@@ -5,11 +5,11 @@ import Navbar from "@/components/Navbar";
 import CareHeartIcon from "@/components/CareHeartIcon";
 
 const CLIENT_AVATARS = [
-  "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=100&h=100&fit=crop&crop=face",
-  "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=face",
-  "https://images.unsplash.com/photo-1554151228-14d9def656e4?w=100&h=100&fit=crop&crop=face",
-  "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&h=100&fit=crop&crop=face",
-  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=face",
+  "/home/avatar1.png",
+  "/home/avatar2.png",
+  "/home/avatar3.png",
+  "/home/avatar4.png",
+  "/home/avatar5.png",
 ];
 
 export default function HeroPage() {
@@ -44,7 +44,7 @@ export default function HeroPage() {
 
               <div className="flex flex-wrap items-center gap-4 mb-11">
                 <a
-                  href="#services"
+                  href="/services"
                   className="inline-flex items-center gap-3 bg-brand-dark hover:bg-brand-darkHover text-white text-[14px] font-medium pl-5 pr-3 py-3 rounded-lg transition-colors"
                 >
                   <span>Explore our services</span>
@@ -54,7 +54,7 @@ export default function HeroPage() {
                 </a>
 
                 <a
-                  href="#enquiry"
+                  href="/contact"
                   className="inline-flex items-center gap-3 bg-transparent hover:bg-brand-dark/5 text-brand-dark border border-brand-dark/50 text-[14px] font-medium pl-5 pr-3 py-3 rounded-lg transition-colors"
                 >
                   <span>Make An Enquiry</span>
@@ -102,7 +102,7 @@ export default function HeroPage() {
               <div className="relative w-full max-w-[530px]">
                 <div className="overflow-hidden rounded-[28px] aspect-[4/4.3] bg-stone-200 shadow-sm">
                   <img
-                    src="https://images.unsplash.com/photo-1576765608535-5f04d1e3f289?auto=format&fit=crop&w=1000&q=85"
+                    src="/home/hero.jpg"
                     alt="Carer walking alongside a senior woman indoors"
                     className="w-full h-full object-cover object-center"
                   />

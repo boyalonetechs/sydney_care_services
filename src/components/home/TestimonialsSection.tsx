@@ -16,7 +16,7 @@ const TESTIMONIALS: Testimonial[] = [
     author: "James Anderson",
     role: "Family Member",
     image:
-      "https://images.unsplash.com/photo-1581579438747-1dc8d17bbce4?auto=format&fit=crop&w=900&q=85",
+      "/home/testmonial.jpg",
   },
   {
     quote:

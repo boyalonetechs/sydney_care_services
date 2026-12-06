@@ -2,19 +2,19 @@ import Link from "next/link";
 
 const PORTRAITS = [
   {
-    src: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=85",
+    src: "/home/ready1.png",
     alt: "Smiling older gentleman",
   },
   {
-    src: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=400&q=85",
+    src: "/home/ready2.png",
     alt: "Smiling senior woman",
   },
   {
-    src: "https://images.unsplash.com/photo-1581579438747-1dc8d17bbce4?auto=format&fit=crop&w=400&q=85",
+    src: "/home/ready3.png",
     alt: "Warm portrait of an older woman",
   },
   {
-    src: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=400&q=85",
+    src: "/home/ready4.png",
     alt: "Portrait of a senior man",
   },
 ];

@@ -14,7 +14,7 @@ const CLIENT_AVATARS = [
 
 export default function HeroPage() {
   return (
-    <div className="min-h-screen flex flex-col bg-brand-cream">
+    <div className="min-h-max flex flex-col bg-brand-cream">
       <Navbar active="home" />
 
       <main className="flex-1 flex items-center py-12 md:py-16 lg:py-20">

@@ -60,6 +60,8 @@ src/
 │   │   └── page.tsx      # Contact route
 │   ├── team/
 │   │   └── page.tsx      # Team route
+│   ├── services/
+│   │   └── page.tsx      # Services route
 │   ├── globals.css       # Brand tokens and font wiring
 │   └── favicon.ico
 └── components/
@@ -82,6 +84,10 @@ src/
     │   ├── AboutTeamBanner.tsx      # Team intro banner
     │   ├── TeamValuesSection.tsx    # Team values cards
     │   └── TeamDirectorySection.tsx # Team member directory
+    ├── services/
+    │   ├── ServicesHeroSection.tsx     # Services hero
+    │   ├── OurFocusSection.tsx         # Focus area cards
+    │   └── EverydayServicesSection.tsx # Everyday service grid
     └── home/
         ├── page.tsx            # Hero section (headline, CTAs, social proof)
         ├── WelcomeSection.tsx  # "Welcome" intro section

@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import CareHeartIcon from "@/components/CareHeartIcon";
 
@@ -43,7 +44,7 @@ export default function HeroPage() {
               </p>
 
               <div className="flex flex-wrap items-center gap-4 mb-11">
-                <a
+                <Link
                   href="/services"
                   className="inline-flex items-center gap-3 bg-brand-dark hover:bg-brand-darkHover text-white text-[14px] font-medium pl-5 pr-3 py-3 rounded-lg transition-colors"
                 >
@@ -51,9 +52,9 @@ export default function HeroPage() {
                   <span className="w-5 h-5 rounded bg-white text-brand-dark flex items-center justify-center">
                     <CareHeartIcon className="w-3 h-3" />
                   </span>
-                </a>
+                </Link>
 
-                <a
+                <Link
                   href="/contact"
                   className="inline-flex items-center gap-3 bg-transparent hover:bg-brand-dark/5 text-brand-dark border border-brand-dark/50 text-[14px] font-medium pl-5 pr-3 py-3 rounded-lg transition-colors"
                 >
@@ -61,7 +62,7 @@ export default function HeroPage() {
                   <span className="w-5 h-5 rounded bg-brand-dark text-white flex items-center justify-center">
                     <CareHeartIcon className="w-3 h-3" />
                   </span>
-                </a>
+                </Link>
               </div>
 
               <div className="flex items-center gap-4">

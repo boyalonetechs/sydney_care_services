@@ -1,74 +1,7 @@
 import Link from "next/link";
+import { SERVICES, type ServiceIconType } from "@/data/services";
 
-type EverydayIconType = "heart" | "home" | "community";
-
-interface EverydayServiceItem {
-  number: string;
-  category: string;
-  title: string;
-  description: string;
-  icon: EverydayIconType;
-  href: string;
-}
-
-const EVERYDAY_SERVICES: EverydayServiceItem[] = [
-  {
-    number: "01",
-    category: "Personal Care",
-    title: "Personal Care Assistance",
-    description:
-      "Respectful help with personal routines, comfort and independence.",
-    icon: "heart",
-    href: "/services/personal-care",
-  },
-  {
-    number: "02",
-    category: "Home Support",
-    title: "Domestic Assistance",
-    description:
-      "Practical support to keep your home safe, comfortable and welcoming.",
-    icon: "home",
-    href: "/services/domestic-assistance",
-  },
-  {
-    number: "03",
-    category: "Community",
-    title: "Community Participation",
-    description:
-      "Support to connect with activities, appointments and your community.",
-    icon: "community",
-    href: "/services/community-participation",
-  },
-  {
-    number: "04",
-    category: "Companionship",
-    title: "Social Support",
-    description:
-      "Meaningful conversation, shared activities and consistent connection.",
-    icon: "heart",
-    href: "/services/social-support",
-  },
-  {
-    number: "05",
-    category: "Carer Support",
-    title: "Respite Care",
-    description:
-      "Flexible support that gives families and informal carers time to rest.",
-    icon: "home",
-    href: "/services/respite-care",
-  },
-  {
-    number: "06",
-    category: "Daily Living",
-    title: "Meal Preparation",
-    description:
-      "Help planning and preparing nourishing meals around your preferences.",
-    icon: "community",
-    href: "/services/meal-preparation",
-  },
-];
-
-function EverydayIcon({ type }: { type: EverydayIconType }) {
+function EverydayIcon({ type }: { type: ServiceIconType }) {
   if (type === "heart") {
     return (
       <svg
@@ -161,10 +94,10 @@ export default function EverydayServicesSection() {
         </div>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {EVERYDAY_SERVICES.map((service) => (
+          {SERVICES.map((service) => (
             <Link
-              key={service.number}
-              href={service.href}
+              key={service.slug}
+              href={`/services/${service.slug}`}
               className="group flex flex-col justify-between rounded-2xl bg-white p-7 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_rgba(30,82,69,0.06)]"
             >
               <div>

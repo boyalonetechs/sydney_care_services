@@ -1,21 +1,19 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { SERVICES } from "@/data/services";
 
-const SERVICE_OPTIONS = [
-  "Personal Care Assistance",
-  "Domestic Assistance",
-  "Community Participation",
-  "Social Support",
-  "Respite Care",
-  "Meal Preparation",
-];
+interface AppointmentSectionProps {
+  defaultService?: string;
+}
 
-export default function AppointmentSection() {
+export default function AppointmentSection({
+  defaultService = "",
+}: AppointmentSectionProps) {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
-  const [service, setService] = useState("");
+  const [service, setService] = useState(defaultService);
   const [email, setEmail] = useState("");
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -24,7 +22,7 @@ export default function AppointmentSection() {
     setFirstName("");
     setLastName("");
     setPhone("");
-    setService("");
+    setService(defaultService);
     setEmail("");
   };
 
@@ -127,9 +125,9 @@ export default function AppointmentSection() {
                       <option value="" disabled>
                         Choose Service
                       </option>
-                      {SERVICE_OPTIONS.map((option) => (
-                        <option key={option} value={option}>
-                          {option}
+                      {SERVICES.map((option) => (
+                        <option key={option.slug} value={option.title}>
+                          {option.title}
                         </option>
                       ))}
                     </select>

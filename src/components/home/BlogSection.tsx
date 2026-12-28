@@ -1,43 +1,5 @@
 import Link from "next/link";
-
-interface BlogPost {
-  slug: string;
-  date: string;
-  category: string;
-  title: string;
-  image: string;
-  alt: string;
-}
-
-const BLOG_POSTS: BlogPost[] = [
-  {
-    slug: "stay-ahead-of-health-challenges-with-proactive-monitoring",
-    date: "10 Dec 2026",
-    category: "Memory&Dementia",
-    title: "Stay Ahead of Health Challenges with Proactive Monitoring",
-    image:
-      "https://ik.imagekit.io/tabletalk/syndeycare/home/blog1.png",
-    alt: "Caregiver assisting an older man seated next to a wheelchair at home",
-  },
-  {
-    slug: "your-guide-to-smarter-safer-long-term-care",
-    date: "14 Dec 2026",
-    category: "Health&Wellness",
-    title: "Your Guide to Smarter, Safer Long-Term Care",
-    image:
-      "https://ik.imagekit.io/tabletalk/syndeycare/home/blog2.png",
-    alt: "Caregiver helping a senior woman walk indoors with support",
-  },
-  {
-    slug: "from-data-action-chronic-care-more-effective",
-    date: "20 Dec 2026",
-    category: "Caregiver",
-    title: "From Data Action: Chronic Care More Effective",
-    image:
-      "https://ik.imagekit.io/tabletalk/syndeycare/home/blog3.png",
-    alt: "Healthcare specialist talking with a client in a bright care setting",
-  },
-];
+import { BLOG_POSTS } from "@/data/blog";
 
 export default function BlogSection() {
   return (

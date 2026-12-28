@@ -2,42 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
-
-interface Article {
-  slug: string;
-  date: string;
-  category: string;
-  title: string;
-  image: string;
-  alt: string;
-}
-
-const ARTICLES: Article[] = [
-  {
-    slug: "stay-ahead-of-health-challenges-with-proactive-monitoring",
-    date: "10 Dec 2026",
-    category: "Memory&Dementia",
-    title: "Stay Ahead of Health Challenges with Proactive Monitoring",
-    image: "https://ik.imagekit.io/tabletalk/syndeycare/home/blog3.png",
-    alt: "Caregiver assisting an older man seated next to a wheelchair at home",
-  },
-  {
-    slug: "your-guide-to-smarter-safer-long-term-care",
-    date: "14 Dec 2026",
-    category: "Health&Wellness",
-    title: "Your Guide to Smarter, Safer Long-Term Care",
-    image: "https://ik.imagekit.io/tabletalk/syndeycare/home/blog2.png",
-    alt: "Caregiver helping a senior woman walk indoors with support",
-  },
-  {
-    slug: "from-data-action-chronic-care-more-effective",
-    date: "20 Dec 2026",
-    category: "Caregiver",
-    title: "From Data Action: Chronic Care More Effective",
-    image: "https://ik.imagekit.io/tabletalk/syndeycare/home/blog1.png",
-    alt: "Healthcare specialist speaking with a client in a bright care setting",
-  },
-];
+import { BLOG_POSTS } from "@/data/blog";
 
 export default function BlogArchivePage() {
   const [email, setEmail] = useState("");
@@ -119,7 +84,7 @@ export default function BlogArchivePage() {
         </div>
 
         <div className="grid grid-cols-1 gap-7 md:grid-cols-2 lg:grid-cols-3">
-          {ARTICLES.map((article) => (
+          {BLOG_POSTS.map((article) => (
             <Link
               key={article.slug}
               href={`/blog/${article.slug}`}

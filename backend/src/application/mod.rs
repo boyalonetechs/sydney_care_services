@@ -1,0 +1,10 @@
+pub mod appointments;
+pub mod auth;
+pub mod catalog;
+pub mod clients;
+pub mod content;
+pub mod dashboard;
+pub mod notifications;
+pub mod outbox;
+pub mod public;
+pub mod referrals;

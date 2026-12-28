@@ -1,0 +1,27 @@
+name: sydney-care-backend
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sydney
+      POSTGRES_PASSWORD: sydney
+      POSTGRES_DB: sydney_care
+    ports:
+      - "55432:5432"
+    volumes:
+      - sydney_care_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sydney -d sydney_care"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    ports:
+      - "11025:1025"
+      - "18025:8025"
+
+volumes:
+  sydney_care_pgdata:

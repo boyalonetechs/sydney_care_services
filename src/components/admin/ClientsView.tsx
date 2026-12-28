@@ -15,7 +15,19 @@ type ClientFilter = ClientStatus | "All";
 
 const FILTERS: ClientFilter[] = ["All", "Active", "New", "On hold"];
 
-export default function ClientsView({ clients }: { clients: AdminClient[] }) {
+export interface ClientCounts {
+  all: number;
+  active: number;
+  new: number;
+  onHold: number;
+}
+
+interface ClientsViewProps {
+  clients: AdminClient[];
+  counts: ClientCounts;
+}
+
+export default function ClientsView({ clients, counts }: ClientsViewProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ClientFilter>("All");
 
@@ -27,13 +39,9 @@ export default function ClientsView({ clients }: { clients: AdminClient[] }) {
     return matchesStatus && haystack.includes(normalizedQuery);
   });
 
-  const activeCount = clients.filter(
-    (client) => client.status === "Active",
-  ).length;
-  const newCount = clients.filter((client) => client.status === "New").length;
-  const onHoldCount = clients.filter(
-    (client) => client.status === "On hold",
-  ).length;
+  const activeCount = counts.active;
+  const newCount = counts.new;
+  const onHoldCount = counts.onHold;
 
   const summaries = [
     {
@@ -73,7 +81,8 @@ export default function ClientsView({ clients }: { clients: AdminClient[] }) {
         aside={
           <span className="inline-flex w-fit items-center gap-1.5 rounded-[7px] border border-admin-border bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-admin-secondary shadow-[0_1px_2px_rgba(16,24,40,0.03)] lg:gap-1 lg:px-2 lg:py-1 lg:text-[10.5px] xl:gap-1.5 xl:px-2.5 xl:py-1.5 xl:text-[11.5px]">
             <span className="h-1.5 w-1.5 rounded-full bg-[#12b76a] lg:h-1 lg:w-1 xl:h-1.5 xl:w-1.5" />
-            128 clients in active care
+            {counts.active} {counts.active === 1 ? "client" : "clients"} in
+            active care
           </span>
         }
       />
@@ -121,8 +130,12 @@ export default function ClientsView({ clients }: { clients: AdminClient[] }) {
               const active = filter === entry;
               const count =
                 entry === "All"
-                  ? clients.length
-                  : clients.filter((client) => client.status === entry).length;
+                  ? counts.all
+                  : entry === "Active"
+                    ? counts.active
+                    : entry === "New"
+                      ? counts.new
+                      : counts.onHold;
               return (
                 <button
                   key={entry}

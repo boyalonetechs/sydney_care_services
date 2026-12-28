@@ -664,3 +664,128 @@ pub async fn dispatch_pending(
 
     Ok(report)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_config() -> Config {
+        Config {
+            app_env: "test".into(),
+            app_port: 0,
+            app_timezone: "Australia/Sydney".parse().unwrap(),
+            app_base_url: "http://localhost:3000".into(),
+            database_url: String::new(),
+            run_migrations: false,
+            session_cookie_name: "test_session".into(),
+            session_ttl_hours: 1,
+            cookie_secure: false,
+            cors_allowed_origins: vec![],
+            seed_admin_name: "Test".into(),
+            seed_admin_email: "test@example.com".into(),
+            seed_admin_password: "TestPass!123".into(),
+            email_from_name: "Sydney Care Services".into(),
+            email_from_address: "no-reply@sydneycare.local".into(),
+            email_reply_to: "hello@sydneycare.local".into(),
+            staff_notification_email: "hello@sydneycare.local".into(),
+            smtp_host: "127.0.0.1".into(),
+            smtp_port: 1025,
+            smtp_username: None,
+            smtp_password: None,
+            smtp_starttls: false,
+            email_worker_poll_seconds: 1,
+            email_max_attempts: 5,
+        }
+    }
+
+    #[test]
+    fn backoff_grows_with_attempts() {
+        assert_eq!(backoff_seconds(1), 30);
+        assert_eq!(backoff_seconds(2), 120);
+        assert_eq!(backoff_seconds(3), 600);
+        assert_eq!(backoff_seconds(4), 1800);
+        assert_eq!(backoff_seconds(5), 7200);
+        assert_eq!(backoff_seconds(9), 7200);
+    }
+
+    #[test]
+    fn all_templates_render_and_escape_user_content() {
+        let config = test_config();
+        let payload = serde_json::json!({
+            "reference": "REF-2042",
+            "client_name": "<b>Margaret</b>",
+            "service": "Personal Care Assistance",
+            "suburb": "Randwick",
+            "status": "in_review",
+            "status_label": "In review",
+            "coordinator_name": "Amara Okafor",
+            "message": "Hello <script>alert(1)</script>",
+            "first_name": "Jane",
+            "carer": "Ngozi Eze",
+            "date_label": "Monday, 28 December",
+            "time_label": "12:30 pm",
+            "duration_label": "2 hr",
+            "phone": "+61 400 000 000",
+            "email": "jane@example.com",
+            "referrer": "Self-referral",
+            "note": "Some notes",
+            "name": "Jane Doe",
+            "is_appointment_request": false,
+        });
+
+        for template in [
+            "referral_received",
+            "appointment_request_received",
+            "referral_status_updated",
+            "referral_reply",
+            "appointment_confirmed",
+            "contact_received",
+            "newsletter_subscribed",
+            "staff_new_referral",
+            "staff_contact_message",
+        ] {
+            let rendered = render_template(template, &payload, &config)
+                .unwrap_or_else(|err| panic!("template {template} failed: {err}"));
+            assert!(rendered.html.contains("Sydney Care Services"));
+            assert!(rendered.html.contains("hello@sydneycare.local"));
+            if !template.starts_with("staff_") {
+                assert!(rendered.text.contains("Sydney Care Services"));
+            }
+            assert!(!rendered.html.contains("<script>alert(1)</script>"));
+            assert!(!rendered.html.contains("<b>Margaret</b>"));
+            if matches!(
+                template,
+                "referral_reply" | "contact_received" | "staff_contact_message"
+            ) {
+                assert!(rendered
+                    .html
+                    .contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_template_returns_error() {
+        let config = test_config();
+        assert!(render_template("not_a_template", &serde_json::json!({}), &config).is_err());
+    }
+
+    #[test]
+    fn capturing_sender_records_messages() {
+        let sender = CapturingSender::new();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            sender
+                .send(OutgoingEmail {
+                    to_email: "a@example.com".into(),
+                    to_name: None,
+                    subject: "Subject".into(),
+                    html_body: "<p>Hi</p>".into(),
+                    text_body: "Hi".into(),
+                })
+                .await
+                .unwrap();
+        });
+        assert_eq!(sender.messages().len(), 1);
+    }
+}

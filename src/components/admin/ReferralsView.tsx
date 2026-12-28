@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { FormEvent, useEffect, useState } from "react";
 import type { AdminReferral, ReferralStatus } from "@/data/admin";
+import {
+  ApiError,
+  errorMessage,
+  getReferralDetail,
+  type ReferralDetail,
+  type ReferralEvent,
+} from "@/lib/api";
 import Icon from "./icons";
 import {
   Avatar,
@@ -36,7 +44,17 @@ interface ReferralsViewProps {
   onQueryChange: (value: string) => void;
   statusFilter: ReferralFilter;
   onStatusFilterChange: (status: ReferralFilter) => void;
-  onStatusChange: (ref: string, status: ReferralStatus) => void;
+  onStatusChange: (ref: string, status: ReferralStatus) => Promise<boolean>;
+  onSendMessage: (ref: string, body: string) => Promise<boolean>;
+}
+
+function describeEvent(event: ReferralEvent): string {
+  if (event.eventType === "created") return "Referral created";
+  if (event.eventType === "status_changed") {
+    return `Status moved${event.toStatus ? ` to ${event.toStatus.replace("_", " ")}` : ""}`;
+  }
+  if (event.eventType === "reply_sent") return "Coordinator reply sent";
+  return event.eventType.replace(/_/g, " ");
 }
 
 export default function ReferralsView({
@@ -46,12 +64,47 @@ export default function ReferralsView({
   statusFilter,
   onStatusFilterChange,
   onStatusChange,
+  onSendMessage,
 }: ReferralsViewProps) {
+  const router = useRouter();
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
+  const [detail, setDetail] = useState<ReferralDetail | null>(null);
+  const [detailError, setDetailError] = useState<{
+    ref: string;
+    message: string;
+  } | null>(null);
+  const [detailRefresh, setDetailRefresh] = useState(0);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [reply, setReply] = useState("");
+  const [replyError, setReplyError] = useState<string | null>(null);
+  const [sendingReply, setSendingReply] = useState(false);
 
+  const currentDetail =
+    detail && detail.referral.ref === selectedRef ? detail : null;
   const selected = selectedRef
-    ? referrals.find((referral) => referral.ref === selectedRef) ?? null
+    ? (currentDetail?.referral ??
+      referrals.find((referral) => referral.ref === selectedRef) ??
+      null)
     : null;
+  const detailErrorMessage =
+    selectedRef && detailError?.ref === selectedRef
+      ? detailError.message
+      : null;
+  const detailLoading =
+    selectedRef !== null && !currentDetail && detailErrorMessage === null;
+
+  const openReferral = (ref: string) => {
+    setDetail(null);
+    setDetailError(null);
+    setReply("");
+    setReplyError(null);
+    setSelectedRef(ref);
+  };
+
+  const retryDetail = () => {
+    setDetailError(null);
+    setDetailRefresh((value) => value + 1);
+  };
 
   useEffect(() => {
     if (!selectedRef) return;
@@ -68,6 +121,62 @@ export default function ReferralsView({
       window.removeEventListener("keydown", handleKey);
     };
   }, [selectedRef]);
+
+  useEffect(() => {
+    if (!selectedRef) return;
+    let cancelled = false;
+    getReferralDetail(selectedRef)
+      .then((result) => {
+        if (cancelled) return;
+        setDetail(result);
+        setDetailError(null);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof ApiError && error.status === 401) {
+          router.replace("/admin/login");
+          router.refresh();
+          return;
+        }
+        setDetailError({ ref: selectedRef, message: errorMessage(error) });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRef, detailRefresh, router]);
+
+  const handleAdvanceStatus = async () => {
+    if (!selected || updatingStatus) return;
+    const next = NEXT_STATUS[selected.status];
+    if (!next) return;
+    setUpdatingStatus(true);
+    try {
+      const ok = await onStatusChange(selected.ref, next);
+      if (ok) setDetailRefresh((value) => value + 1);
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const handleReplySubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected) return;
+    if (!reply.trim()) {
+      setReplyError("Write a message before sending.");
+      return;
+    }
+    setSendingReply(true);
+    setReplyError(null);
+    try {
+      const ok = await onSendMessage(selected.ref, reply.trim());
+      if (ok) {
+        setReply("");
+        setDetailRefresh((value) => value + 1);
+      }
+    } finally {
+      setSendingReply(false);
+    }
+  };
 
   const counts = {
     All: referrals.length,
@@ -257,7 +366,7 @@ export default function ReferralsView({
                   {filtered.map((referral) => (
                     <tr
                       key={referral.ref}
-                      onClick={() => setSelectedRef(referral.ref)}
+                      onClick={() => openReferral(referral.ref)}
                       className="cursor-pointer border-b border-admin-divider transition-colors last:border-0 hover:bg-admin-subtle"
                     >
                       <td className="px-4 py-3 lg:px-3 lg:py-2.5 xl:px-4 xl:py-3">
@@ -265,7 +374,7 @@ export default function ReferralsView({
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            setSelectedRef(referral.ref);
+                            openReferral(referral.ref);
                           }}
                           className="group flex cursor-pointer items-center gap-2.5 text-left lg:gap-2 xl:gap-2.5"
                         >
@@ -297,7 +406,7 @@ export default function ReferralsView({
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            setSelectedRef(referral.ref);
+                            openReferral(referral.ref);
                           }}
                           aria-label={`Open referral details for ${referral.client}`}
                           className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[6px] text-admin-muted transition-colors hover:bg-admin-elevated hover:text-admin-ink lg:h-6 lg:w-6 xl:h-7 xl:w-7"
@@ -319,7 +428,7 @@ export default function ReferralsView({
                 <button
                   key={referral.ref}
                   type="button"
-                  onClick={() => setSelectedRef(referral.ref)}
+                  onClick={() => openReferral(referral.ref)}
                   className="flex w-full cursor-pointer flex-col gap-2.5 p-4 text-left transition-colors hover:bg-admin-subtle"
                 >
                   <span className="flex items-center gap-2.5">
@@ -454,6 +563,24 @@ export default function ReferralsView({
                     {selected.suburb}
                   </span>
                 </div>
+                <div className="mt-3 flex items-center gap-2 border-t border-admin-divider pt-3 text-[11.5px] lg:gap-1.5 lg:pt-2.5 lg:text-[10.5px] xl:gap-2 xl:pt-3 xl:text-[11.5px]">
+                  <Icon
+                    name="mail"
+                    className="h-3.5 w-3.5 shrink-0 text-admin-muted lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
+                  />
+                  {selected.contactEmail ? (
+                    <a
+                      href={`mailto:${selected.contactEmail}`}
+                      className="min-w-0 truncate font-medium text-admin-secondary hover:text-brand-dark hover:underline"
+                    >
+                      {selected.contactEmail}
+                    </a>
+                  ) : (
+                    <span className="text-admin-muted">
+                      No contact email on file
+                    </span>
+                  )}
+                </div>
               </section>
 
               <section>
@@ -490,6 +617,29 @@ export default function ReferralsView({
                   {selected.note}
                 </p>
               </section>
+
+              {detailLoading && (
+                <div className="flex items-center gap-2 rounded-[8px] border border-admin-border bg-white px-3.5 py-3 text-[11.5px] text-admin-muted">
+                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-admin-border-strong border-t-brand-dark" />
+                  Loading conversation and activity...
+                </div>
+              )}
+
+              {detailErrorMessage && (
+                <div
+                  role="alert"
+                  className="flex items-start justify-between gap-3 rounded-[8px] border border-[#fecdca] bg-[#fef3f2] px-3.5 py-3 text-[11.5px] text-[#b42318]"
+                >
+                  <span>{detailErrorMessage}</span>
+                  <button
+                    type="button"
+                    onClick={retryDetail}
+                    className="shrink-0 cursor-pointer font-semibold underline underline-offset-2"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
 
               <section>
                 <h3 className="text-[10px] font-semibold tracking-[0.08em] text-admin-muted uppercase lg:text-[9px] xl:text-[10px]">
@@ -566,21 +716,148 @@ export default function ReferralsView({
                   </ol>
                 </div>
               </section>
+
+              <section>
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-[10px] font-semibold tracking-[0.08em] text-admin-muted uppercase lg:text-[9px] xl:text-[10px]">
+                    Messages
+                  </h3>
+                  {currentDetail && currentDetail.messages.length > 0 && (
+                    <span className="inline-flex min-w-[18px] items-center justify-center rounded-[4px] bg-admin-elevated px-1.5 py-0.5 text-[10px] leading-none font-semibold text-admin-secondary tabular-nums">
+                      {currentDetail.messages.length}
+                    </span>
+                  )}
+                </div>
+
+                {detailLoading ? null : currentDetail && currentDetail.messages.length > 0 ? (
+                  <ul className="mt-2 space-y-2.5 lg:mt-1.5 xl:mt-2">
+                    {currentDetail.messages.map((message) => (
+                      <li
+                        key={message.id}
+                        className="rounded-[8px] border border-admin-border bg-white p-3.5 lg:rounded-[7px] lg:p-3 xl:rounded-[8px] xl:p-3.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] text-admin-muted lg:text-[9.5px] xl:text-[10.5px]">
+                          <span className="truncate font-semibold text-admin-secondary">
+                            {message.senderName ?? "Coordinator"}
+                          </span>
+                          <span className="shrink-0">
+                            {message.createdLabel}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[12px] leading-relaxed whitespace-pre-wrap text-admin-secondary lg:text-[11px] xl:text-[12px]">
+                          {message.body}
+                        </p>
+                        <p className="mt-2 flex items-center gap-1.5 text-[10.5px] text-admin-muted lg:text-[9.5px] xl:text-[10.5px]">
+                          <Icon
+                            name="mail"
+                            className="h-3 w-3 shrink-0 text-admin-faint lg:h-2.5 lg:w-2.5 xl:h-3 xl:w-3"
+                          />
+                          {message.emailedTo
+                            ? `Emailed to ${message.emailedTo}`
+                            : "Not emailed — no contact email on file"}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 rounded-[8px] border border-dashed border-admin-border-strong bg-white px-3.5 py-3 text-[11.5px] text-admin-muted lg:mt-1.5 xl:mt-2">
+                    No messages sent yet.
+                  </p>
+                )}
+
+                <form
+                  onSubmit={handleReplySubmit}
+                  className="mt-3 rounded-[8px] border border-admin-border bg-white p-3.5 lg:mt-2.5 lg:rounded-[7px] lg:p-3 xl:mt-3 xl:rounded-[8px] xl:p-3.5"
+                >
+                  <label
+                    htmlFor="referral-reply"
+                    className="block text-[11.5px] font-semibold text-admin-secondary lg:text-[10.5px] xl:text-[11.5px]"
+                  >
+                    Reply to client or referrer
+                  </label>
+                  <textarea
+                    id="referral-reply"
+                    value={reply}
+                    onChange={(event) => {
+                      setReply(event.target.value);
+                      if (replyError) setReplyError(null);
+                    }}
+                    rows={3}
+                    maxLength={5000}
+                    placeholder="Write an update or reply..."
+                    disabled={sendingReply}
+                    className="mt-1.5 block w-full resize-none rounded-[7px] border border-admin-border-strong bg-white px-3 py-2 text-[12px] text-admin-ink placeholder:text-admin-faint transition-colors focus:border-brand-dark focus:ring-2 focus:ring-brand-dark/10 focus:outline-none disabled:bg-admin-subtle lg:mt-1 lg:text-[11px] xl:mt-1.5 xl:text-[12px]"
+                  />
+                  {replyError && (
+                    <p className="mt-1.5 text-[11px] text-[#b42318]">
+                      {replyError}
+                    </p>
+                  )}
+                  <div className="mt-2.5 flex items-center justify-between gap-3 lg:mt-2 xl:mt-2.5">
+                    <p className="text-[10.5px] leading-snug text-admin-muted lg:text-[9.5px] xl:text-[10.5px]">
+                      {selected.contactEmail
+                        ? `Emailed to ${selected.contactEmail}`
+                        : "Saved to the referral history only — no contact email on file."}
+                    </p>
+                    <button
+                      type="submit"
+                      disabled={sendingReply || !reply.trim()}
+                      className="inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] bg-brand-dark px-3 text-[11.5px] font-semibold text-white transition-colors hover:bg-brand-darkHover disabled:cursor-default disabled:opacity-50 lg:h-7 lg:px-2.5 lg:text-[10.5px] xl:h-8 xl:px-3 xl:text-[11.5px]"
+                    >
+                      <Icon
+                        name="send"
+                        className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
+                      />
+                      {sendingReply ? "Sending..." : "Send reply"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+
+              <section>
+                <h3 className="text-[10px] font-semibold tracking-[0.08em] text-admin-muted uppercase lg:text-[9px] xl:text-[10px]">
+                  Activity
+                </h3>
+                {currentDetail && currentDetail.events.length > 0 ? (
+                  <ol className="mt-2 space-y-2 rounded-[8px] border border-admin-border bg-white p-3.5 lg:mt-1.5 lg:rounded-[7px] lg:p-3 xl:mt-2 xl:rounded-[8px] xl:p-3.5">
+                    {currentDetail.events.map((event) => (
+                      <li
+                        key={event.id}
+                        className="flex items-start gap-2 text-[11.5px] lg:text-[10.5px] xl:text-[11.5px]"
+                      >
+                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-gold" />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium text-admin-secondary">
+                            {describeEvent(event)}
+                          </p>
+                          <p className="mt-0.5 text-[10.5px] text-admin-muted lg:text-[9.5px] xl:text-[10.5px]">
+                            {event.createdLabel}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="mt-2 rounded-[8px] border border-dashed border-admin-border-strong bg-white px-3.5 py-3 text-[11.5px] text-admin-muted lg:mt-1.5 xl:mt-2">
+                    {detailLoading
+                      ? "Loading activity..."
+                      : "No activity recorded yet."}
+                  </p>
+                )}
+              </section>
             </div>
 
             <div className="border-t border-admin-border bg-white px-5 py-3.5 lg:px-4 lg:py-3 xl:px-5 xl:py-3.5">
               {NEXT_STATUS[selected.status] ? (
                 <button
                   type="button"
-                  onClick={() =>
-                    onStatusChange(
-                      selected.ref,
-                      NEXT_STATUS[selected.status] as ReferralStatus,
-                    )
-                  }
-                  className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[7px] bg-brand-dark px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-brand-darkHover lg:h-8 lg:text-[11px] xl:h-9 xl:text-[12px]"
+                  onClick={handleAdvanceStatus}
+                  disabled={updatingStatus}
+                  className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[7px] bg-brand-dark px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-brand-darkHover disabled:cursor-default disabled:opacity-60 lg:h-8 lg:text-[11px] xl:h-9 xl:text-[12px]"
                 >
-                  Move to {NEXT_STATUS[selected.status]}
+                  {updatingStatus
+                    ? "Updating..."
+                    : `Move to ${NEXT_STATUS[selected.status]}`}
                   <Icon
                     name="arrowRight"
                     className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"

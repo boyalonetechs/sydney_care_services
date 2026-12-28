@@ -25,7 +25,10 @@ export type IconName =
   | "external"
   | "note"
   | "users"
-  | "heart";
+  | "heart"
+  | "logout"
+  | "send"
+  | "mail";
 
 interface IconProps extends SVGProps<SVGSVGElement> {
   name: IconName;
@@ -167,6 +170,25 @@ export default function Icon({ name, className = "h-5 w-5", ...props }: IconProp
       )}
       {name === "heart" && (
         <path d="M12 20.2s-7.2-4.4-7.2-9.7A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 7.2 3.5c0 5.3-7.2 9.7-7.2 9.7Z" />
+      )}
+      {name === "logout" && (
+        <>
+          <path d="M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10" />
+          <path d="M14.5 8.5 18 12l-3.5 3.5" />
+          <path d="M18 12H9" />
+        </>
+      )}
+      {name === "send" && (
+        <>
+          <path d="M20.5 3.5 10 14" />
+          <path d="M20.5 3.5 14 20.5l-4-6.5-6.5-4 17-6.5Z" />
+        </>
+      )}
+      {name === "mail" && (
+        <>
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="m3.5 7 8.5 6 8.5-6" />
+        </>
       )}
     </svg>
   );

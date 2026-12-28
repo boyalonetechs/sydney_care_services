@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { APPOINTMENT_DAYS, type AdminAppointment } from "@/data/admin";
+import type { AdminAppointment, AppointmentDay } from "@/data/admin";
 import Icon from "./icons";
 import {
   AppointmentStatusPill,
@@ -13,7 +13,9 @@ import {
 
 interface AppointmentsViewProps {
   appointments: AdminAppointment[];
-  onConfirm: (id: string) => void;
+  days: AppointmentDay[];
+  weekLabel: string;
+  onConfirm: (id: string) => Promise<boolean>;
 }
 
 function rosteredHours(appointments: AdminAppointment[]) {
@@ -26,17 +28,26 @@ function rosteredHours(appointments: AdminAppointment[]) {
 
 export default function AppointmentsView({
   appointments,
+  days,
+  weekLabel,
   onConfirm,
 }: AppointmentsViewProps) {
-  const [selectedDay, setSelectedDay] =
-    useState<AdminAppointment["day"]>("Mon");
+  const [selectedDay, setSelectedDay] = useState(days[0]?.day ?? "Mon");
   const [pendingOnly, setPendingOnly] = useState(false);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
+  const activeDayKey = days.some((entry) => entry.day === selectedDay)
+    ? selectedDay
+    : (days[0]?.day ?? selectedDay);
   const activeDay =
-    APPOINTMENT_DAYS.find((entry) => entry.day === selectedDay) ??
-    APPOINTMENT_DAYS[0];
+    days.find((entry) => entry.day === activeDayKey) ?? {
+      day: activeDayKey,
+      label: activeDayKey,
+      date: "",
+      isoDate: "",
+    };
   const dayAppointments = appointments.filter(
-    (appointment) => appointment.day === selectedDay,
+    (appointment) => appointment.day === activeDayKey,
   );
   const visibleAppointments = pendingOnly
     ? dayAppointments.filter((appointment) => appointment.status === "Pending")
@@ -51,6 +62,16 @@ export default function AppointmentsView({
     (appointment) => appointment.status === "Pending",
   );
 
+  const handleConfirm = async (id: string) => {
+    if (confirmingId) return;
+    setConfirmingId(id);
+    try {
+      await onConfirm(id);
+    } finally {
+      setConfirmingId(null);
+    }
+  };
+
   return (
     <div className="space-y-5 lg:space-y-4 xl:space-y-5">
       <ViewHeader
@@ -63,7 +84,7 @@ export default function AppointmentsView({
               name="calendar"
               className="h-3.5 w-3.5 text-admin-muted lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
             />
-            Week of 28 Dec
+            {weekLabel}
           </span>
         }
       />
@@ -73,8 +94,8 @@ export default function AppointmentsView({
         role="group"
         aria-label="Choose a day"
       >
-        {APPOINTMENT_DAYS.map((entry) => {
-          const active = entry.day === selectedDay;
+        {days.map((entry) => {
+          const active = entry.day === activeDayKey;
           const count = appointments.filter(
             (appointment) => appointment.day === entry.day,
           ).length;
@@ -264,14 +285,17 @@ export default function AppointmentsView({
                       {appointment.status === "Pending" && (
                         <button
                           type="button"
-                          onClick={() => onConfirm(appointment.id)}
-                          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[7px] bg-brand-dark px-3 text-[11.5px] font-semibold text-white transition-colors hover:bg-brand-darkHover lg:h-7 lg:gap-1 lg:px-2.5 lg:text-[10px] xl:h-8 xl:gap-1.5 xl:px-3 xl:text-[11.5px]"
+                          onClick={() => handleConfirm(appointment.id)}
+                          disabled={confirmingId !== null}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[7px] bg-brand-dark px-3 text-[11.5px] font-semibold text-white transition-colors hover:bg-brand-darkHover disabled:cursor-default disabled:opacity-60 lg:h-7 lg:gap-1 lg:px-2.5 lg:text-[10px] xl:h-8 xl:gap-1.5 xl:px-3 xl:text-[11.5px]"
                         >
                           <Icon
                             name="check"
                             className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
                           />
-                          Confirm visit
+                          {confirmingId === appointment.id
+                            ? "Confirming..."
+                            : "Confirm visit"}
                         </button>
                       )}
                     </div>
@@ -344,10 +368,11 @@ export default function AppointmentsView({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onConfirm(appointment.id)}
-                    className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-[6px] border border-admin-border-strong bg-white px-2.5 text-[11px] font-semibold text-brand-dark transition-colors hover:border-brand-dark hover:bg-admin-subtle lg:h-6 lg:px-2 lg:text-[10px] xl:h-7 xl:px-2.5 xl:text-[11px]"
+                    onClick={() => handleConfirm(appointment.id)}
+                    disabled={confirmingId !== null}
+                    className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-[6px] border border-admin-border-strong bg-white px-2.5 text-[11px] font-semibold text-brand-dark transition-colors hover:border-brand-dark hover:bg-admin-subtle disabled:cursor-default disabled:opacity-60 lg:h-6 lg:px-2 lg:text-[10px] xl:h-7 xl:px-2.5 xl:text-[11px]"
                   >
-                    Confirm
+                    {confirmingId === appointment.id ? "Saving..." : "Confirm"}
                   </button>
                 </li>
               ))}

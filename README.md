@@ -45,6 +45,29 @@ npm start        # Run the production build
 npm run lint     # Run ESLint
 ```
 
+### Backend
+
+The site is backed by a Rust (Axum + PostgreSQL) API and transactional email worker in
+[`backend/`](./backend). The frontend proxies `/api/*` to the backend through `API_INTERNAL_URL`
+(default `http://127.0.0.1:8080`, configured in `.env.local`) so admin session cookies remain
+same-origin. `/admin` requires a staff login at `/admin/login`.
+
+Quick start:
+
+```bash
+docker compose -f backend/docker-compose.yml up -d   # Postgres + Mailhog
+cp backend/.env.example backend/.env
+cd backend
+cargo run --bin sydney-care-seed                    # idempotent demo data + admin account
+cargo run --bin sydney-care-api                     # API on :8080
+cargo run --bin sydney-care-worker                  # SMTP outbox worker
+```
+
+Local admin credentials seeded by default: `amara@sydneycare.local` / `AmaraDev!2026`. See
+[`backend/README.md`](./backend/README.md) for configuration, API routes, email templates, tests
+and production notes, and [`docs/sydney-care-backend-plan.md`](./docs/sydney-care-backend-plan.md)
+for the full architecture plan.
+
 ## Project Structure
 
 ```

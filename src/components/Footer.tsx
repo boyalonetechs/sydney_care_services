@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
+import { ApiError, errorMessage, subscribeNewsletter } from "@/lib/api";
 
 const NAV_LINKS = [
   { label: "Home", href: "/" },
@@ -22,11 +23,35 @@ const LEGAL_LINKS = [
 
 export default function Footer() {
   const [email, setEmail] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!email.trim()) return;
-    setEmail("");
+    if (submitting) return;
+    const value = email.trim();
+    if (!value) {
+      setSuccess(null);
+      setError("Enter your email address to subscribe.");
+      return;
+    }
+    setError(null);
+    setSuccess(null);
+    setSubmitting(true);
+    try {
+      const result = await subscribeNewsletter(value);
+      setSuccess(result.message || "You're subscribed. Thanks for staying in touch.");
+      setEmail("");
+    } catch (caught: unknown) {
+      setError(
+        caught instanceof ApiError && caught.fields.email
+          ? caught.fields.email
+          : errorMessage(caught),
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -198,8 +223,12 @@ export default function Footer() {
                 <input
                   type="email"
                   required
+                  aria-label="Email address"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (error) setError(null);
+                  }}
                   placeholder="Enter Your Email"
                   className="w-full bg-transparent text-[13.5px] text-neutral-800 placeholder:text-neutral-500 focus:outline-none"
                 />
@@ -208,21 +237,43 @@ export default function Footer() {
               <button
                 type="submit"
                 aria-label="Subscribe"
-                className="flex w-11 shrink-0 items-center justify-center rounded-l-lg bg-[#A8C3B2] text-white transition-opacity hover:opacity-90"
+                disabled={submitting}
+                className="flex w-11 shrink-0 cursor-pointer items-center justify-center rounded-l-lg bg-[#A8C3B2] text-white transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-60"
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-4 w-4"
-                >
-                  <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                </svg>
+                {submitting ? (
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                ) : (
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-4 w-4"
+                  >
+                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                  </svg>
+                )}
               </button>
             </form>
+
+            {error && (
+              <p
+                role="alert"
+                className="mt-2.5 max-w-[340px] text-[12px] leading-snug text-[#fecdca]"
+              >
+                {error}
+              </p>
+            )}
+            {success && (
+              <p
+                role="status"
+                className="mt-2.5 max-w-[340px] text-[12px] leading-snug text-[#b7e4c7]"
+              >
+                {success}
+              </p>
+            )}
           </div>
         </div>
       </div>

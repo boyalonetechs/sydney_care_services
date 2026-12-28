@@ -61,8 +61,14 @@ fn env_bool(key: &str, default: bool) -> bool {
 }
 
 pub fn load_dotenv() {
-    if dotenvy::dotenv().is_err() {
-        let _ = dotenvy::from_filename("backend/.env");
+    match dotenvy::dotenv() {
+        Ok(_) => {}
+        Err(dotenvy::Error::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => {
+            let _ = dotenvy::from_filename("backend/.env");
+        }
+        Err(err) => {
+            eprintln!("warning: failed to load .env: {err}");
+        }
     }
 }
 

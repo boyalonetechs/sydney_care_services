@@ -350,3 +350,118 @@ pub fn is_valid_email(value: &str) -> bool {
 pub fn truncate_time(dt: DateTime<Utc>) -> DateTime<Utc> {
     dt.with_second(0).and_then(|v| v.with_nanosecond(0)).unwrap_or(dt)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sydney() -> Tz {
+        "Australia/Sydney".parse::<Tz>().unwrap()
+    }
+
+    #[test]
+    fn referral_status_transitions_are_strictly_ordered() {
+        assert_eq!(ReferralStatus::New.next(), Some(ReferralStatus::InReview));
+        assert_eq!(
+            ReferralStatus::InReview.next(),
+            Some(ReferralStatus::Scheduled)
+        );
+        assert_eq!(
+            ReferralStatus::Scheduled.next(),
+            Some(ReferralStatus::Active)
+        );
+        assert_eq!(ReferralStatus::Active.next(), None);
+    }
+
+    #[test]
+    fn status_parsers_accept_codes_and_labels() {
+        assert_eq!(
+            ReferralStatus::parse_lenient("In review"),
+            Some(ReferralStatus::InReview)
+        );
+        assert_eq!(
+            ReferralStatus::parse_lenient("in_review"),
+            Some(ReferralStatus::InReview)
+        );
+        assert_eq!(
+            AppointmentStatus::parse_lenient("confirm"),
+            Some(AppointmentStatus::Confirmed)
+        );
+        assert_eq!(
+            ClientStatus::parse_lenient("On hold"),
+            Some(ClientStatus::OnHold)
+        );
+        assert_eq!(PostStatus::from_db("in_review"), Some(PostStatus::InReview));
+        assert_eq!(ReferralStatus::parse_lenient("unknown"), None);
+    }
+
+    #[test]
+    fn email_validation_rejects_obvious_invalid_values() {
+        assert!(is_valid_email("hello@sydneycare.local"));
+        assert!(is_valid_email("first.last+tag@example.com.au"));
+        assert!(!is_valid_email(""));
+        assert!(!is_valid_email("missing-at.example.com"));
+        assert!(!is_valid_email("two@@example.com"));
+        assert!(!is_valid_email("user@localhost"));
+        assert!(!is_valid_email("user@example..com"));
+        assert!(!is_valid_email("user name@example.com"));
+    }
+
+    #[test]
+    fn duration_labels_match_ui_copy() {
+        assert_eq!(format_duration_label(60), "1 hr");
+        assert_eq!(format_duration_label(90), "1.5 hr");
+        assert_eq!(format_duration_label(120), "2 hr");
+    }
+
+    #[test]
+    fn week_start_returns_monday() {
+        let wednesday = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+        assert_eq!(week_start(wednesday), monday);
+        assert_eq!(week_start(monday), monday);
+    }
+
+    #[test]
+    fn sydney_local_time_handles_dst() {
+        let tz = sydney();
+        let summer = sydney_local_to_utc(
+            NaiveDate::from_ymd_opt(2026, 12, 29).unwrap(),
+            9,
+            12,
+            tz,
+        )
+        .unwrap();
+        assert_eq!(summer.to_string(), "2026-12-28 22:12:00 UTC");
+
+        let winter =
+            sydney_local_to_utc(NaiveDate::from_ymd_opt(2026, 7, 1).unwrap(), 9, 0, tz).unwrap();
+        assert_eq!(winter.to_string(), "2026-06-30 23:00:00 UTC");
+    }
+
+    #[test]
+    fn received_labels_roll_over_by_sydney_day() {
+        let tz = sydney();
+        let now = "2026-12-29T00:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        let today = "2026-12-28T22:12:00Z".parse::<DateTime<Utc>>().unwrap();
+        let yesterday = "2026-12-28T05:05:00Z".parse::<DateTime<Utc>>().unwrap();
+        let older = "2026-12-26T23:30:00Z".parse::<DateTime<Utc>>().unwrap();
+
+        assert_eq!(format_received_label(today, now, tz), "Today, 9:12 am");
+        assert_eq!(
+            format_received_label(yesterday, now, tz),
+            "Yesterday, 4:05 pm"
+        );
+        assert_eq!(format_received_label(older, now, tz), "27 Dec, 10:30 am");
+    }
+
+    #[test]
+    fn age_handles_birthday_boundaries() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 29).unwrap();
+        let dob = NaiveDate::from_ymd_opt(1948, 12, 30).unwrap();
+        assert_eq!(age_from_dob(Some(dob), today), 77);
+        let dob = NaiveDate::from_ymd_opt(1948, 3, 14).unwrap();
+        assert_eq!(age_from_dob(Some(dob), today), 78);
+        assert_eq!(age_from_dob(None, today), 0);
+    }
+}

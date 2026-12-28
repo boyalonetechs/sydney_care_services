@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import type { AdminView } from "@/data/admin";
+import type { AuthUser } from "@/lib/api";
 import Icon, { type IconName } from "./icons";
-import { cn } from "./AdminUi";
+import { cn, initialsOf } from "./AdminUi";
 
 interface NavItem {
   view: AdminView;
@@ -48,6 +49,9 @@ interface AdminSidebarProps {
   pendingCount: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  user: AuthUser;
+  onLogout: () => void;
+  loggingOut?: boolean;
 }
 
 export default function AdminSidebar({
@@ -57,6 +61,9 @@ export default function AdminSidebar({
   pendingCount,
   mobileOpen,
   onCloseMobile,
+  user,
+  onLogout,
+  loggingOut = false,
 }: AdminSidebarProps) {
   const badgeCount = (badge: NavItem["badge"]) => {
     if (badge === "newReferrals") return newReferralCount;
@@ -207,22 +214,31 @@ export default function AdminSidebar({
         </nav>
 
         <div className="shrink-0 border-t border-white/10 p-2.5 lg:p-2 xl:p-2.5">
-          <div className="flex cursor-pointer items-center gap-2.5 rounded-[6px] px-2 py-1.5 transition-colors hover:bg-white/[0.05] lg:gap-2 lg:px-1.5 xl:gap-2.5 xl:px-2">
+          <div className="flex items-center gap-2.5 rounded-[6px] px-2 py-1.5 lg:gap-2 lg:px-1.5 xl:gap-2.5 xl:px-2">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#b89f5d] text-[11px] font-semibold text-[#0e2f2c] lg:h-7 lg:w-7 lg:text-[10px] xl:h-8 xl:w-8 xl:text-[11px]">
-              AO
+              {initialsOf(user.name)}
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-[12.5px] font-medium text-white lg:text-[11px] xl:text-[12.5px]">
-                Amara Okafor
+                {user.name}
               </p>
               <p className="truncate text-[10.5px] text-white/45 lg:text-[9px] xl:text-[10.5px]">
-                Care Coordinator
+                {user.roleLabel}
               </p>
             </div>
-            <Icon
-              name="chevronDown"
-              className="h-3.5 w-3.5 shrink-0 text-white/35 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
-            />
+            <button
+              type="button"
+              onClick={onLogout}
+              disabled={loggingOut}
+              aria-label="Sign out"
+              title="Sign out"
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-white/45 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-default disabled:opacity-50 lg:h-6 lg:w-6 xl:h-7 xl:w-7"
+            >
+              <Icon
+                name="logout"
+                className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
+              />
+            </button>
           </div>
         </div>
       </aside>

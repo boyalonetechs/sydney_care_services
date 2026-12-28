@@ -1,6 +1,19 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import {
+  ApiError,
+  errorMessage,
+  submitPublicContact,
+  type PublicContactResult,
+} from "@/lib/api";
+
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <p className="mt-1.5 text-[12px] leading-snug text-[#b42318]">{message}</p>
+  );
+}
 
 export default function ContactPageSection() {
   const [firstName, setFirstName] = useState("");
@@ -8,15 +21,46 @@ export default function ContactPageSection() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [message, setMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [success, setSuccess] = useState<PublicContactResult | null>(null);
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const clearFieldError = (field: string) => {
+    if (!fieldErrors[field]) return;
+    setFieldErrors((current) => {
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!firstName.trim() || !email.trim() || !message.trim()) return;
-    setFirstName("");
-    setLastName("");
-    setEmail("");
-    setPhone("");
-    setMessage("");
+    if (submitting) return;
+    setError(null);
+    setFieldErrors({});
+    setSubmitting(true);
+    try {
+      const result = await submitPublicContact({
+        firstName,
+        lastName,
+        email,
+        phone: phone.trim() || undefined,
+        message,
+      });
+      setSuccess(result);
+      setFirstName("");
+      setLastName("");
+      setEmail("");
+      setPhone("");
+      setMessage("");
+    } catch (caught: unknown) {
+      if (caught instanceof ApiError) setFieldErrors(caught.fields);
+      setError(errorMessage(caught));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -81,105 +125,170 @@ export default function ContactPageSection() {
             </div>
 
             <div className="rounded-[22px] bg-[#FAF9F5] p-6 sm:p-8 lg:col-span-7">
-              <form onSubmit={handleSubmit} className="space-y-5">
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="contactFirstName"
-                      className="block text-[13px] font-medium text-neutral-900"
-                    >
-                      First Name
-                    </label>
-                    <input
-                      id="contactFirstName"
-                      type="text"
-                      required
-                      value={firstName}
-                      onChange={(e) => setFirstName(e.target.value)}
-                      placeholder="First name"
-                      className="mt-2 w-full rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 text-[13.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-brand-dark focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="contactLastName"
-                      className="block text-[13px] font-medium text-neutral-900"
-                    >
-                      Last Name
-                    </label>
-                    <input
-                      id="contactLastName"
-                      type="text"
-                      required
-                      value={lastName}
-                      onChange={(e) => setLastName(e.target.value)}
-                      placeholder="Last name"
-                      className="mt-2 w-full rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 text-[13.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-brand-dark focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="contactEmail"
-                    className="block text-[13px] font-medium text-neutral-900"
-                  >
-                    Email
-                  </label>
-                  <input
-                    id="contactEmail"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Enter your email"
-                    className="mt-2 w-full rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 text-[13.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-brand-dark focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="contactPhone"
-                    className="block text-[13px] font-medium text-neutral-900"
-                  >
-                    Phone Number (with country code)
-                  </label>
-                  <input
-                    id="contactPhone"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+61 4XX XXX XXX"
-                    className="mt-2 w-full rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 text-[13.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-brand-dark focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="contactMessage"
-                    className="block text-[13px] font-medium text-neutral-900"
-                  >
-                    Your Message
-                  </label>
-                  <textarea
-                    id="contactMessage"
-                    rows={4}
-                    required
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Provide any details regarding your query...."
-                    className="mt-2 w-full resize-none rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 text-[13.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-brand-dark focus:outline-none"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full cursor-pointer rounded-md bg-brand-dark py-3 text-[13.5px] font-medium text-white transition-colors hover:bg-brand-darkHover"
+              {success ? (
+                <div
+                  role="status"
+                  className="flex h-full flex-col items-center justify-center py-10 text-center"
                 >
-                  Send Message
-                </button>
-              </form>
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-dark text-white">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="h-7 w-7"
+                      aria-hidden="true"
+                    >
+                      <path d="m5 12.5 4.5 4.5L19 7.5" />
+                    </svg>
+                  </span>
+                  <h2 className="mt-5 text-[26px] leading-tight font-semibold text-neutral-950 sm:text-[30px]">
+                    Message sent
+                  </h2>
+                  <p className="mt-3 max-w-[360px] text-[14px] leading-relaxed text-neutral-600">
+                    {success.message}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSuccess(null)}
+                    className="mt-7 cursor-pointer rounded-md bg-brand-dark px-6 py-3 text-[13.5px] font-medium text-white transition-colors hover:bg-brand-darkHover"
+                  >
+                    Send another message
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmit} className="space-y-5">
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="contactFirstName"
+                        className="block text-[13px] font-medium text-neutral-900"
+                      >
+                        First Name
+                      </label>
+                      <input
+                        id="contactFirstName"
+                        type="text"
+                        required
+                        value={firstName}
+                        onChange={(e) => {
+                          setFirstName(e.target.value);
+                          clearFieldError("first_name");
+                        }}
+                        placeholder="First name"
+                        className="mt-2 w-full rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 text-[13.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-brand-dark focus:outline-none"
+                      />
+                      <FieldError message={fieldErrors.first_name} />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="contactLastName"
+                        className="block text-[13px] font-medium text-neutral-900"
+                      >
+                        Last Name
+                      </label>
+                      <input
+                        id="contactLastName"
+                        type="text"
+                        required
+                        value={lastName}
+                        onChange={(e) => {
+                          setLastName(e.target.value);
+                          clearFieldError("last_name");
+                        }}
+                        placeholder="Last name"
+                        className="mt-2 w-full rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 text-[13.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-brand-dark focus:outline-none"
+                      />
+                      <FieldError message={fieldErrors.last_name} />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="contactEmail"
+                      className="block text-[13px] font-medium text-neutral-900"
+                    >
+                      Email
+                    </label>
+                    <input
+                      id="contactEmail"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        clearFieldError("email");
+                      }}
+                      placeholder="Enter your email"
+                      className="mt-2 w-full rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 text-[13.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-brand-dark focus:outline-none"
+                    />
+                    <FieldError message={fieldErrors.email} />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="contactPhone"
+                      className="block text-[13px] font-medium text-neutral-900"
+                    >
+                      Phone Number (with country code)
+                    </label>
+                    <input
+                      id="contactPhone"
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => {
+                        setPhone(e.target.value);
+                        clearFieldError("phone");
+                      }}
+                      placeholder="+61 4XX XXX XXX"
+                      className="mt-2 w-full rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 text-[13.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-brand-dark focus:outline-none"
+                    />
+                    <FieldError message={fieldErrors.phone} />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="contactMessage"
+                      className="block text-[13px] font-medium text-neutral-900"
+                    >
+                      Your Message
+                    </label>
+                    <textarea
+                      id="contactMessage"
+                      rows={4}
+                      required
+                      value={message}
+                      onChange={(e) => {
+                        setMessage(e.target.value);
+                        clearFieldError("message");
+                      }}
+                      placeholder="Provide any details regarding your query...."
+                      className="mt-2 w-full resize-none rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 text-[13.5px] text-neutral-800 placeholder:text-neutral-400 focus:border-brand-dark focus:outline-none"
+                    />
+                    <FieldError message={fieldErrors.message} />
+                  </div>
+
+                  {error && (
+                    <p
+                      role="alert"
+                      className="rounded-[8px] border border-[#fecdca] bg-[#fef3f2] px-3.5 py-2.5 text-[12.5px] leading-snug text-[#b42318]"
+                    >
+                      {error}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full cursor-pointer rounded-md bg-brand-dark py-3 text-[13.5px] font-medium text-white transition-colors hover:bg-brand-darkHover disabled:cursor-default disabled:opacity-60"
+                  >
+                    {submitting ? "Sending..." : "Send Message"}
+                  </button>
+                </form>
+              )}
             </div>
           </div>
         </div>

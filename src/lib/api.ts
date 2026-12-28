@@ -1,0 +1,1055 @@
+import type {
+  AdminAppointment,
+  AdminClient,
+  AdminNotification,
+  AdminPost,
+  AdminReferral,
+  AdminService,
+  AppointmentDay,
+  AppointmentStatus,
+  AppointmentStatusCode,
+  ClientStatus,
+  ClientStatusCode,
+  ContentMetrics,
+  DraftItem,
+  DraftStatus,
+  ReferralStatus,
+  ReferralStatusCode,
+} from "@/data/admin";
+
+const API_BASE = "/api/v1";
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  fields: Record<string, string>;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    fields: Record<string, string> = {},
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.fields = fields;
+  }
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.message) return error.message;
+  return "Something went wrong. Please try again.";
+}
+
+interface ErrorEnvelope {
+  error?: {
+    code?: string;
+    message?: string;
+    fields?: Record<string, string>;
+  };
+}
+
+async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      credentials: "include",
+      ...options,
+      headers: {
+        Accept: "application/json",
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...options.headers,
+      },
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      "network_error",
+      "Unable to reach the care service. Please check your connection and try again.",
+    );
+  }
+
+  const text = await response.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!response.ok) {
+    const envelope = (data ?? {}) as ErrorEnvelope;
+    if (envelope.error?.message) {
+      throw new ApiError(
+        response.status,
+        envelope.error.code ?? "request_failed",
+        envelope.error.message,
+        envelope.error.fields ?? {},
+      );
+    }
+    throw new ApiError(
+      response.status,
+      "request_failed",
+      response.status >= 500
+        ? "The care service is temporarily unavailable. Please try again shortly."
+        : `Request failed (${response.status}).`,
+    );
+  }
+
+  if (data === null) {
+    throw new ApiError(
+      response.status,
+      "invalid_response",
+      "The care service returned an unexpected response.",
+    );
+  }
+
+  return data as T;
+}
+
+// ---------- Raw API DTOs ----------
+
+interface AuthUserDto {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  role_label: string;
+}
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  roleLabel: string;
+}
+
+function mapAuthUser(raw: AuthUserDto): AuthUser {
+  return {
+    id: raw.id,
+    name: raw.name,
+    email: raw.email,
+    role: raw.role,
+    roleLabel: raw.role_label,
+  };
+}
+
+interface ReferralDto {
+  id: string;
+  ref: string;
+  client_name: string;
+  phone: string;
+  contact_email: string | null;
+  suburb: string;
+  service_id: string | null;
+  service: string;
+  service_slug: string | null;
+  referrer: string;
+  received_at: string;
+  received_label: string;
+  status: string;
+  status_label: string;
+  note: string;
+  created_at: string;
+}
+
+const REFERRAL_STATUS_BY_CODE: Record<
+  string,
+  { status: ReferralStatus; code: ReferralStatusCode }
+> = {
+  new: { status: "New", code: "new" },
+  in_review: { status: "In review", code: "in_review" },
+  scheduled: { status: "Scheduled", code: "scheduled" },
+  active: { status: "Active", code: "active" },
+};
+
+const REFERRAL_CODE_BY_LABEL: Record<ReferralStatus, ReferralStatusCode> = {
+  New: "new",
+  "In review": "in_review",
+  Scheduled: "scheduled",
+  Active: "active",
+};
+
+function mapReferralStatus(
+  code: string,
+  label: string,
+): { status: ReferralStatus; code: ReferralStatusCode } {
+  const known = REFERRAL_STATUS_BY_CODE[code];
+  if (known) return known;
+  if (label in REFERRAL_CODE_BY_LABEL) {
+    const status = label as ReferralStatus;
+    return { status, code: REFERRAL_CODE_BY_LABEL[status] };
+  }
+  return REFERRAL_STATUS_BY_CODE.new;
+}
+
+function mapReferral(raw: ReferralDto): AdminReferral {
+  const mappedStatus = mapReferralStatus(raw.status, raw.status_label);
+  return {
+    id: raw.id,
+    ref: raw.ref,
+    client: raw.client_name,
+    phone: raw.phone,
+    contactEmail: raw.contact_email,
+    suburb: raw.suburb,
+    service: raw.service,
+    referrer: raw.referrer,
+    received: raw.received_label,
+    status: mappedStatus.status,
+    statusCode: mappedStatus.code,
+    note: raw.note,
+  };
+}
+
+interface AppointmentDto {
+  id: string;
+  client_id: string | null;
+  client: string;
+  client_email: string | null;
+  carer: string;
+  service: string;
+  service_slug: string | null;
+  starts_at: string;
+  day: string;
+  day_label: string;
+  date_label: string;
+  short_date: string;
+  time: string;
+  duration: string;
+  duration_minutes: number;
+  suburb: string;
+  status: string;
+  status_label: string;
+  notes: string | null;
+}
+
+const APPOINTMENT_STATUS_BY_CODE: Record<
+  string,
+  { status: AppointmentStatus; code: AppointmentStatusCode }
+> = {
+  confirmed: { status: "Confirmed", code: "confirmed" },
+  pending: { status: "Pending", code: "pending" },
+  completed: { status: "Completed", code: "completed" },
+  cancelled: { status: "Cancelled", code: "cancelled" },
+};
+
+const APPOINTMENT_CODE_BY_LABEL: Record<
+  AppointmentStatus,
+  AppointmentStatusCode
+> = {
+  Confirmed: "confirmed",
+  Pending: "pending",
+  Completed: "completed",
+  Cancelled: "cancelled",
+};
+
+function mapAppointmentStatus(
+  code: string,
+  label: string,
+): { status: AppointmentStatus; code: AppointmentStatusCode } {
+  const known = APPOINTMENT_STATUS_BY_CODE[code];
+  if (known) return known;
+  if (label in APPOINTMENT_CODE_BY_LABEL) {
+    const status = label as AppointmentStatus;
+    return { status, code: APPOINTMENT_CODE_BY_LABEL[status] };
+  }
+  return APPOINTMENT_STATUS_BY_CODE.pending;
+}
+
+function mapAppointment(raw: AppointmentDto): AdminAppointment {
+  const mappedStatus = mapAppointmentStatus(raw.status, raw.status_label);
+  return {
+    id: raw.id,
+    day: raw.day,
+    dateLabel: raw.date_label,
+    time: raw.time,
+    duration: raw.duration,
+    client: raw.client,
+    suburb: raw.suburb,
+    service: raw.service,
+    carer: raw.carer,
+    status: mappedStatus.status,
+    statusCode: mappedStatus.code,
+  };
+}
+
+interface AppointmentDayDto {
+  day: string;
+  label: string;
+  date: string;
+  iso_date: string;
+}
+
+function mapAppointmentDay(raw: AppointmentDayDto): AppointmentDay {
+  return {
+    day: raw.day,
+    label: raw.label,
+    date: raw.date,
+    isoDate: raw.iso_date,
+  };
+}
+
+interface ClientDto {
+  id: string;
+  name: string;
+  age: number;
+  suburb: string;
+  service: string;
+  carer: string;
+  next_visit: string;
+  status: string;
+  status_label: string;
+  joined: string;
+  joined_label: string;
+  date_of_birth: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+const CLIENT_STATUS_BY_CODE: Record<
+  string,
+  { status: ClientStatus; code: ClientStatusCode }
+> = {
+  active: { status: "Active", code: "active" },
+  new: { status: "New", code: "new" },
+  on_hold: { status: "On hold", code: "on_hold" },
+};
+
+const CLIENT_CODE_BY_LABEL: Record<ClientStatus, ClientStatusCode> = {
+  Active: "active",
+  New: "new",
+  "On hold": "on_hold",
+};
+
+function mapClientStatus(
+  code: string,
+  label: string,
+): { status: ClientStatus; code: ClientStatusCode } {
+  const known = CLIENT_STATUS_BY_CODE[code];
+  if (known) return known;
+  if (label in CLIENT_CODE_BY_LABEL) {
+    const status = label as ClientStatus;
+    return { status, code: CLIENT_CODE_BY_LABEL[status] };
+  }
+  return CLIENT_STATUS_BY_CODE.active;
+}
+
+function mapClient(raw: ClientDto): AdminClient {
+  const mappedStatus = mapClientStatus(raw.status, raw.status_label);
+  return {
+    id: raw.id,
+    name: raw.name,
+    age: raw.age,
+    suburb: raw.suburb,
+    service: raw.service,
+    carer: raw.carer,
+    nextVisit: raw.next_visit,
+    status: mappedStatus.status,
+    statusCode: mappedStatus.code,
+    joined: raw.joined_label || raw.joined,
+  };
+}
+
+interface ServiceDto {
+  id: string;
+  slug: string;
+  number: string;
+  category: string;
+  title: string;
+  description: string;
+  icon: string;
+  image: string;
+  image_alt: string;
+  about: string;
+  help_max_width: number;
+  help_items: string[];
+  active_clients: number;
+  weekly_hours: number;
+  capacity: number;
+  trend: string;
+}
+
+function mapService(raw: ServiceDto): AdminService {
+  return {
+    id: raw.id,
+    slug: raw.slug,
+    number: raw.number,
+    category: raw.category,
+    title: raw.title,
+    description: raw.description,
+    icon: raw.icon,
+    image: raw.image,
+    imageAlt: raw.image_alt,
+    about: raw.about,
+    helpMaxWidth: raw.help_max_width,
+    helpItems: raw.help_items,
+    activeClients: raw.active_clients,
+    weeklyHours: raw.weekly_hours,
+    capacity: raw.capacity,
+    trend: raw.trend,
+  };
+}
+
+interface PostDto {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  date: string;
+  image: string;
+  alt: string;
+  author_name: string;
+  author_avatar: string;
+  article_date: string;
+  content: unknown;
+  status: string;
+}
+
+function mapPost(raw: PostDto): AdminPost {
+  return {
+    id: raw.id,
+    slug: raw.slug,
+    title: raw.title,
+    subtitle: raw.subtitle,
+    category: raw.category,
+    date: raw.date,
+    image: raw.image,
+    alt: raw.alt,
+    author: {
+      name: raw.author_name,
+      avatar: raw.author_avatar,
+    },
+    articleDate: raw.article_date || raw.date,
+    status: raw.status,
+  };
+}
+
+interface DraftDto {
+  id: string;
+  title: string;
+  category: string;
+  status: string;
+  status_label: string;
+  owner_name: string;
+  due_label: string;
+}
+
+const DRAFT_STATUS_BY_CODE: Record<string, DraftStatus> = {
+  draft: "Draft",
+  in_review: "In review",
+  scheduled: "Scheduled",
+};
+
+function mapDraft(raw: DraftDto): DraftItem {
+  const status =
+    DRAFT_STATUS_BY_CODE[raw.status] ??
+    (["Draft", "In review", "Scheduled"].includes(raw.status_label)
+      ? (raw.status_label as DraftStatus)
+      : "Draft");
+  return {
+    id: raw.id,
+    title: raw.title,
+    category: raw.category,
+    status,
+    owner: raw.owner_name,
+    due: raw.due_label,
+  };
+}
+
+interface NotificationDto {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  related_type: string | null;
+  related_id: string | null;
+  created_at: string;
+  time_label: string;
+  is_read: boolean;
+}
+
+function mapNotification(raw: NotificationDto): AdminNotification {
+  return {
+    id: raw.id,
+    type: raw.type,
+    title: raw.title,
+    body: raw.body,
+    time: raw.time_label,
+    isRead: raw.is_read,
+    relatedType: raw.related_type,
+    relatedId: raw.related_id,
+  };
+}
+
+// ---------- Auth ----------
+
+export async function loginRequest(
+  email: string,
+  password: string,
+): Promise<AuthUser> {
+  const data = await apiRequest<{ user: AuthUserDto }>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  return mapAuthUser(data.user);
+}
+
+export async function logoutRequest(): Promise<void> {
+  await apiRequest<{ ok: boolean }>("/auth/logout", { method: "POST" });
+}
+
+export async function getCurrentUser(): Promise<AuthUser> {
+  const data = await apiRequest<{ user: AuthUserDto }>("/auth/me");
+  return mapAuthUser(data.user);
+}
+
+// ---------- Dashboard ----------
+
+export interface WeeklyHoursPoint {
+  day: string;
+  planned: number;
+  delivered: number;
+}
+
+export interface ServiceDemand {
+  slug: string;
+  category: string;
+  activeClients: number;
+  capacity: number;
+}
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  role: string;
+}
+
+export interface DashboardData {
+  todayLabel: string;
+  weekLabel: string;
+  weeklyHours: WeeklyHoursPoint[];
+  deliveredTotal: number;
+  plannedTotal: number;
+  completionPercent: number;
+  activeClients: number;
+  newReferralsTotal: number;
+  newReferralCount: number;
+  todayVisits: AdminAppointment[];
+  upcomingVisits: number;
+  confirmedVisits: number;
+  pendingVisits: number;
+  recentReferrals: AdminReferral[];
+  serviceDemand: ServiceDemand[];
+  teamOnShift: TeamMember[];
+}
+
+interface DashboardDto {
+  today_label: string;
+  week_label: string;
+  weekly_hours: { day: string; planned: number; delivered: number }[];
+  delivered_total: number;
+  planned_total: number;
+  completion_percent: number;
+  active_clients: number;
+  new_referrals_total: number;
+  new_referral_count: number;
+  today_visits: AppointmentDto[];
+  upcoming_visits: number;
+  confirmed_visits: number;
+  pending_visits: number;
+  recent_referrals: ReferralDto[];
+  service_demand: {
+    slug: string;
+    category: string;
+    active_clients: number;
+    capacity: number;
+  }[];
+  team_on_shift: { id: string; name: string; role: string }[];
+}
+
+export async function getDashboard(): Promise<DashboardData> {
+  const raw = await apiRequest<DashboardDto>("/admin/dashboard");
+  return {
+    todayLabel: raw.today_label,
+    weekLabel: raw.week_label,
+    weeklyHours: raw.weekly_hours.map((point) => ({
+      day: point.day,
+      planned: point.planned,
+      delivered: point.delivered,
+    })),
+    deliveredTotal: raw.delivered_total,
+    plannedTotal: raw.planned_total,
+    completionPercent: raw.completion_percent,
+    activeClients: raw.active_clients,
+    newReferralsTotal: raw.new_referrals_total,
+    newReferralCount: raw.new_referral_count,
+    todayVisits: raw.today_visits.map(mapAppointment),
+    upcomingVisits: raw.upcoming_visits,
+    confirmedVisits: raw.confirmed_visits,
+    pendingVisits: raw.pending_visits,
+    recentReferrals: raw.recent_referrals.map(mapReferral),
+    serviceDemand: raw.service_demand.map((service) => ({
+      slug: service.slug,
+      category: service.category,
+      activeClients: service.active_clients,
+      capacity: service.capacity,
+    })),
+    teamOnShift: raw.team_on_shift.map((member) => ({
+      id: member.id,
+      name: member.name,
+      role: member.role,
+    })),
+  };
+}
+
+// ---------- Referrals ----------
+
+export interface ReferralCounts {
+  all: number;
+  new: number;
+  inReview: number;
+  scheduled: number;
+  active: number;
+}
+
+export interface ReferralListResult {
+  referrals: AdminReferral[];
+  counts: ReferralCounts;
+}
+
+interface ReferralListDto {
+  referrals: ReferralDto[];
+  counts: {
+    all: number;
+    new: number;
+    in_review: number;
+    scheduled: number;
+    active: number;
+  };
+}
+
+export async function listReferrals(): Promise<ReferralListResult> {
+  const raw = await apiRequest<ReferralListDto>("/admin/referrals");
+  return {
+    referrals: raw.referrals.map(mapReferral),
+    counts: {
+      all: raw.counts.all,
+      new: raw.counts.new,
+      inReview: raw.counts.in_review,
+      scheduled: raw.counts.scheduled,
+      active: raw.counts.active,
+    },
+  };
+}
+
+export interface ReferralEvent {
+  id: string;
+  eventType: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  createdLabel: string;
+}
+
+export interface ReferralMessageItem {
+  id: string;
+  body: string;
+  emailedTo: string | null;
+  createdLabel: string;
+  senderName: string | null;
+}
+
+export interface ReferralDetail {
+  referral: AdminReferral;
+  events: ReferralEvent[];
+  messages: ReferralMessageItem[];
+}
+
+interface ReferralDetailDto {
+  referral: ReferralDto;
+  events: {
+    id: string;
+    event_type: string;
+    from_status: string | null;
+    to_status: string | null;
+    created_label: string;
+  }[];
+  messages: {
+    id: string;
+    body: string;
+    emailed_to: string | null;
+    created_label: string;
+    sender_name: string | null;
+  }[];
+}
+
+export async function getReferralDetail(
+  identifier: string,
+): Promise<ReferralDetail> {
+  const raw = await apiRequest<ReferralDetailDto>(
+    `/admin/referrals/${encodeURIComponent(identifier)}`,
+  );
+  return {
+    referral: mapReferral(raw.referral),
+    events: raw.events.map((event) => ({
+      id: event.id,
+      eventType: event.event_type,
+      fromStatus: event.from_status,
+      toStatus: event.to_status,
+      createdLabel: event.created_label,
+    })),
+    messages: raw.messages.map((message) => ({
+      id: message.id,
+      body: message.body,
+      emailedTo: message.emailed_to,
+      createdLabel: message.created_label,
+      senderName: message.sender_name,
+    })),
+  };
+}
+
+export interface CreateReferralPayload {
+  clientName: string;
+  phone: string;
+  contactEmail?: string;
+  suburb?: string;
+  service?: string;
+  referrer?: string;
+  note?: string;
+}
+
+export interface ReferralMutationResult {
+  referral: AdminReferral;
+  emailQueued: boolean;
+}
+
+export async function createReferral(
+  input: CreateReferralPayload,
+): Promise<ReferralMutationResult> {
+  const raw = await apiRequest<{
+    referral: ReferralDto;
+    email_queued: boolean;
+  }>("/admin/referrals", {
+    method: "POST",
+    body: JSON.stringify({
+      client_name: input.clientName,
+      phone: input.phone,
+      contact_email: input.contactEmail?.trim() || null,
+      suburb: input.suburb,
+      service: input.service,
+      referrer: input.referrer,
+      note: input.note,
+    }),
+  });
+  return {
+    referral: mapReferral(raw.referral),
+    emailQueued: raw.email_queued,
+  };
+}
+
+export async function updateReferralStatus(
+  identifier: string,
+  status: ReferralStatusCode,
+): Promise<ReferralMutationResult> {
+  const raw = await apiRequest<{
+    referral: ReferralDto;
+    email_queued: boolean;
+  }>(`/admin/referrals/${encodeURIComponent(identifier)}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+  return {
+    referral: mapReferral(raw.referral),
+    emailQueued: raw.email_queued,
+  };
+}
+
+export async function sendReferralMessage(
+  identifier: string,
+  body: string,
+): Promise<{ message: ReferralMessageItem; emailQueued: boolean }> {
+  const raw = await apiRequest<{
+    message: {
+      id: string;
+      body: string;
+      emailed_to: string | null;
+      created_label: string;
+      sender_name: string | null;
+    };
+    email_queued: boolean;
+  }>(`/admin/referrals/${encodeURIComponent(identifier)}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
+  return {
+    message: {
+      id: raw.message.id,
+      body: raw.message.body,
+      emailedTo: raw.message.emailed_to,
+      createdLabel: raw.message.created_label,
+      senderName: raw.message.sender_name,
+    },
+    emailQueued: raw.email_queued,
+  };
+}
+
+// ---------- Appointments ----------
+
+export interface AppointmentListResult {
+  appointments: AdminAppointment[];
+  days: AppointmentDay[];
+  weekLabel: string;
+}
+
+export async function listAppointments(): Promise<AppointmentListResult> {
+  const raw = await apiRequest<{
+    appointments: AppointmentDto[];
+    days: AppointmentDayDto[];
+    week_label: string;
+  }>("/admin/appointments");
+  return {
+    appointments: raw.appointments.map(mapAppointment),
+    days: raw.days.map(mapAppointmentDay),
+    weekLabel: raw.week_label,
+  };
+}
+
+export async function confirmAppointment(
+  id: string,
+): Promise<{ appointment: AdminAppointment; emailQueued: boolean }> {
+  const raw = await apiRequest<{
+    appointment: AppointmentDto;
+    email_queued: boolean;
+  }>(`/admin/appointments/${encodeURIComponent(id)}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status: "confirmed" }),
+  });
+  return {
+    appointment: mapAppointment(raw.appointment),
+    emailQueued: raw.email_queued,
+  };
+}
+
+// ---------- Clients ----------
+
+export interface ClientListResult {
+  clients: AdminClient[];
+  counts: { all: number; active: number; new: number; onHold: number };
+}
+
+export async function listClients(): Promise<ClientListResult> {
+  const raw = await apiRequest<{
+    clients: ClientDto[];
+    counts: { all: number; active: number; new: number; on_hold: number };
+  }>("/admin/clients");
+  return {
+    clients: raw.clients.map(mapClient),
+    counts: {
+      all: raw.counts.all,
+      active: raw.counts.active,
+      new: raw.counts.new,
+      onHold: raw.counts.on_hold,
+    },
+  };
+}
+
+// ---------- Services & content ----------
+
+export interface AdminServicesResult {
+  services: AdminService[];
+  activeClientsTotal: number;
+  totalServices: number;
+  capacityNote: string;
+}
+
+export async function getAdminServices(): Promise<AdminServicesResult> {
+  const raw = await apiRequest<{
+    services: ServiceDto[];
+    active_clients_total: number;
+    total_services: number;
+    capacity_note: string;
+  }>("/admin/services");
+  return {
+    services: raw.services.map(mapService),
+    activeClientsTotal: raw.active_clients_total,
+    totalServices: raw.total_services,
+    capacityNote: raw.capacity_note,
+  };
+}
+
+export interface AdminContentResult {
+  published: AdminPost[];
+  drafts: DraftItem[];
+  metrics: ContentMetrics;
+}
+
+export async function getContent(): Promise<AdminContentResult> {
+  const raw = await apiRequest<{
+    published: PostDto[];
+    drafts: DraftDto[];
+    metrics: {
+      published_count: number;
+      pipeline_count: number;
+      monthly_readers: string;
+      avg_read_time: string;
+    };
+  }>("/admin/content");
+  return {
+    published: raw.published.map(mapPost),
+    drafts: raw.drafts.map(mapDraft),
+    metrics: {
+      publishedCount: raw.metrics.published_count,
+      pipelineCount: raw.metrics.pipeline_count,
+      monthlyReaders: raw.metrics.monthly_readers,
+      avgReadTime: raw.metrics.avg_read_time,
+    },
+  };
+}
+
+// ---------- Notifications ----------
+
+export interface NotificationListResult {
+  notifications: AdminNotification[];
+  unreadCount: number;
+}
+
+export async function listNotifications(): Promise<NotificationListResult> {
+  const raw = await apiRequest<{
+    notifications: NotificationDto[];
+    unread_count: number;
+  }>("/admin/notifications");
+  return {
+    notifications: raw.notifications.map(mapNotification),
+    unreadCount: raw.unread_count,
+  };
+}
+
+export async function markNotificationRead(id: string): Promise<void> {
+  await apiRequest<{ ok: boolean }>(
+    `/admin/notifications/${encodeURIComponent(id)}/read`,
+    { method: "POST" },
+  );
+}
+
+export async function markAllNotificationsRead(): Promise<void> {
+  await apiRequest<{ ok: boolean }>("/admin/notifications/read-all", {
+    method: "POST",
+  });
+}
+
+// ---------- Public forms ----------
+
+export interface PublicReferralPayload {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  relationship?: string;
+  overview?: string;
+  service?: string;
+  source?: "public_referral" | "appointment_request";
+}
+
+export interface PublicReferralResult {
+  id: string;
+  reference: string;
+  status: string;
+  emailQueued: boolean;
+  message: string;
+}
+
+export async function submitPublicReferral(
+  input: PublicReferralPayload,
+): Promise<PublicReferralResult> {
+  const raw = await apiRequest<{
+    id: string;
+    reference: string;
+    status: string;
+    email_queued: boolean;
+    message: string;
+  }>("/public/referrals", {
+    method: "POST",
+    body: JSON.stringify({
+      first_name: input.firstName,
+      last_name: input.lastName,
+      email: input.email,
+      phone: input.phone,
+      relationship: input.relationship ?? null,
+      overview: input.overview ?? null,
+      service: input.service ?? null,
+      source: input.source ?? "public_referral",
+    }),
+  });
+  return {
+    id: raw.id,
+    reference: raw.reference,
+    status: raw.status,
+    emailQueued: raw.email_queued,
+    message: raw.message,
+  };
+}
+
+export interface PublicContactPayload {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone?: string;
+  message: string;
+}
+
+export interface PublicContactResult {
+  id: string;
+  emailQueued: boolean;
+  message: string;
+}
+
+export async function submitPublicContact(
+  input: PublicContactPayload,
+): Promise<PublicContactResult> {
+  const raw = await apiRequest<{
+    id: string;
+    email_queued: boolean;
+    message: string;
+  }>("/public/contact", {
+    method: "POST",
+    body: JSON.stringify({
+      first_name: input.firstName,
+      last_name: input.lastName,
+      email: input.email,
+      phone: input.phone ?? null,
+      message: input.message,
+    }),
+  });
+  return {
+    id: raw.id,
+    emailQueued: raw.email_queued,
+    message: raw.message,
+  };
+}
+
+export async function subscribeNewsletter(
+  email: string,
+): Promise<PublicContactResult> {
+  const raw = await apiRequest<{
+    id: string;
+    email_queued: boolean;
+    message: string;
+  }>("/public/subscribe", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+  return {
+    id: raw.id,
+    emailQueued: raw.email_queued,
+    message: raw.message,
+  };
+}

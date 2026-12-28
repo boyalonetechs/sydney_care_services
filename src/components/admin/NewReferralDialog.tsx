@@ -1,12 +1,15 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { SERVICES } from "@/data/services";
+import { ApiError, errorMessage } from "@/lib/api";
 import Icon from "./icons";
 
 export interface NewReferralInput {
   client: string;
   phone: string;
+  contactEmail: string;
   suburb: string;
   service: string;
   referrer: string;
@@ -15,7 +18,8 @@ export interface NewReferralInput {
 
 interface NewReferralDialogProps {
   onClose: () => void;
-  onSubmit: (input: NewReferralInput) => void;
+  onSubmit: (input: NewReferralInput) => Promise<void>;
+  serviceOptions?: string[];
 }
 
 const inputClass =
@@ -26,15 +30,25 @@ const labelClass =
 export default function NewReferralDialog({
   onClose,
   onSubmit,
+  serviceOptions,
 }: NewReferralDialogProps) {
+  const choices =
+    serviceOptions && serviceOptions.length > 0
+      ? serviceOptions
+      : SERVICES.map((service) => service.title);
+  const router = useRouter();
   const [form, setForm] = useState<NewReferralInput>({
     client: "",
     phone: "",
+    contactEmail: "",
     suburb: "",
-    service: SERVICES[0].title,
+    service: choices[0] ?? "",
     referrer: "",
     note: "",
   });
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -58,22 +72,68 @@ export default function NewReferralDialog({
       >,
     ) => {
       setForm((current) => ({ ...current, [field]: event.target.value }));
+      if (fieldErrors[field]) {
+        setFieldErrors((current) => {
+          const next = { ...current };
+          delete next[field];
+          return next;
+        });
+      }
     };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!form.client.trim() || !form.phone.trim()) return;
-    onSubmit({
-      client: form.client.trim(),
-      phone: form.phone.trim(),
-      suburb: form.suburb.trim() || "Sydney",
-      service: form.service,
-      referrer: form.referrer.trim() || "Direct enquiry",
-      note:
-        form.note.trim() ||
-        "No coordinator notes yet. Follow up with the client to confirm care needs and preferred visit times.",
-    });
+    if (submitting) return;
+    setSubmitError(null);
+    setFieldErrors({});
+    if (!form.client.trim() || !form.phone.trim()) {
+      setSubmitError("Client name and phone number are required.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await onSubmit({
+        client: form.client.trim(),
+        phone: form.phone.trim(),
+        contactEmail: form.contactEmail.trim(),
+        suburb: form.suburb.trim() || "Sydney",
+        service: form.service,
+        referrer: form.referrer.trim() || "Direct enquiry",
+        note:
+          form.note.trim() ||
+          "No coordinator notes yet. Follow up with the client to confirm care needs and preferred visit times.",
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/admin/login");
+        router.refresh();
+        return;
+      }
+      setSubmitError(errorMessage(error));
+      if (error instanceof ApiError) {
+        const mapped: Record<string, string> = {};
+        for (const [key, message] of Object.entries(error.fields)) {
+          const formKey =
+            key === "client_name"
+              ? "client"
+              : key === "contact_email"
+                ? "contactEmail"
+                : key;
+          mapped[formKey] = message;
+        }
+        setFieldErrors(mapped);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  const fieldError = (key: string) =>
+    fieldErrors[key] ? (
+      <p className="mt-1 text-[11px] text-[#b42318] lg:text-[10px] xl:text-[11px]">
+        {fieldErrors[key]}
+      </p>
+    ) : null;
 
   return (
     <div
@@ -138,6 +198,7 @@ export default function NewReferralDialog({
                 placeholder="e.g. Margaret Whitfield"
                 className={inputClass}
               />
+              {fieldError("client")}
             </div>
 
             <div>
@@ -153,6 +214,22 @@ export default function NewReferralDialog({
                 placeholder="+61 4XX XXX XXX"
                 className={inputClass}
               />
+              {fieldError("phone")}
+            </div>
+
+            <div>
+              <label htmlFor="referral-email" className={labelClass}>
+                Contact email
+              </label>
+              <input
+                id="referral-email"
+                type="email"
+                value={form.contactEmail}
+                onChange={update("contactEmail")}
+                placeholder="client@example.com"
+                className={inputClass}
+              />
+              {fieldError("contactEmail")}
             </div>
 
             <div>
@@ -167,6 +244,7 @@ export default function NewReferralDialog({
                 placeholder="e.g. Randwick"
                 className={inputClass}
               />
+              {fieldError("suburb")}
             </div>
 
             <div>
@@ -180,9 +258,9 @@ export default function NewReferralDialog({
                   onChange={update("service")}
                   className={`${inputClass} cursor-pointer appearance-none pr-8 lg:pr-7 xl:pr-8`}
                 >
-                  {SERVICES.map((service) => (
-                    <option key={service.slug} value={service.title}>
-                      {service.title}
+                  {choices.map((title) => (
+                    <option key={title} value={title}>
+                      {title}
                     </option>
                   ))}
                 </select>
@@ -191,9 +269,10 @@ export default function NewReferralDialog({
                   className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-admin-muted lg:right-2.5 lg:h-3.5 lg:w-3.5 xl:right-3 xl:h-4 xl:w-4"
                 />
               </div>
+              {fieldError("service")}
             </div>
 
-            <div className="sm:col-span-2">
+            <div>
               <label htmlFor="referral-referrer" className={labelClass}>
                 Referrer or source
               </label>
@@ -202,9 +281,10 @@ export default function NewReferralDialog({
                 type="text"
                 value={form.referrer}
                 onChange={update("referrer")}
-                placeholder="e.g. Dr. Helen Park, My Aged Care, family member"
+                placeholder="e.g. Dr. Helen Park, My Aged Care"
                 className={inputClass}
               />
+              {fieldError("referrer")}
             </div>
 
             <div className="sm:col-span-2">
@@ -218,8 +298,18 @@ export default function NewReferralDialog({
                 placeholder="Care needs, preferences, accessibility notes..."
                 className={`${inputClass} h-auto min-h-[96px] resize-none py-2.5 lg:h-auto lg:min-h-[80px] lg:py-2 xl:h-auto xl:min-h-[96px] xl:py-2.5`}
               />
+              {fieldError("note")}
             </div>
           </div>
+
+          {submitError && (
+            <p
+              role="alert"
+              className="mt-4 rounded-[7px] border border-[#fecdca] bg-[#fef3f2] px-3 py-2 text-[11.5px] text-[#b42318] lg:mt-3.5 lg:text-[10.5px] xl:mt-4 xl:text-[11.5px]"
+            >
+              {submitError}
+            </p>
+          )}
 
           <div className="mt-5 flex flex-col-reverse gap-2 border-t border-admin-divider pt-4 sm:flex-row sm:items-center sm:justify-end lg:mt-4 lg:pt-3.5 xl:mt-5 xl:pt-4">
             <p className="text-[11px] text-admin-muted sm:mr-auto lg:text-[10px] xl:text-[11px]">
@@ -228,15 +318,17 @@ export default function NewReferralDialog({
             <button
               type="button"
               onClick={onClose}
-              className="h-9 cursor-pointer rounded-[7px] border border-admin-border-strong bg-white px-3.5 text-[12px] font-semibold text-admin-secondary transition-colors hover:bg-admin-subtle lg:h-8 lg:px-3 lg:text-[11px] xl:h-9 xl:px-3.5 xl:text-[12px]"
+              disabled={submitting}
+              className="h-9 cursor-pointer rounded-[7px] border border-admin-border-strong bg-white px-3.5 text-[12px] font-semibold text-admin-secondary transition-colors hover:bg-admin-subtle disabled:cursor-default disabled:opacity-50 lg:h-8 lg:px-3 lg:text-[11px] xl:h-9 xl:px-3.5 xl:text-[12px]"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] bg-brand-dark px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-brand-darkHover lg:h-8 lg:px-3 lg:text-[11px] xl:h-9 xl:px-3.5 xl:text-[12px]"
+              disabled={submitting}
+              className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] bg-brand-dark px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-brand-darkHover disabled:cursor-default disabled:opacity-60 lg:h-8 lg:px-3 lg:text-[11px] xl:h-9 xl:px-3.5 xl:text-[12px]"
             >
-              Add referral
+              {submitting ? "Adding..." : "Add referral"}
               <Icon
                 name="arrowRight"
                 className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"

@@ -122,6 +122,7 @@ const APPOINTMENT_TONES: Record<AppointmentStatus, PillTone> = {
   Confirmed: "sage",
   Pending: "gold",
   Completed: "neutral",
+  Cancelled: "rose",
 };
 
 export function AppointmentStatusPill({

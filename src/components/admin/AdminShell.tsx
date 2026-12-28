@@ -1,47 +1,194 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
-  APPOINTMENTS,
-  CLIENTS,
-  NOTIFICATIONS,
-  REFERRALS,
   VIEW_LABELS,
   type AdminAppointment,
+  type AdminNotification,
   type AdminReferral,
   type AdminView,
+  type AppointmentDay,
   type ReferralStatus,
+  type ReferralStatusCode,
 } from "@/data/admin";
+import {
+  ApiError,
+  confirmAppointment as confirmAppointmentRequest,
+  createReferral,
+  errorMessage,
+  getAdminServices,
+  getContent,
+  getDashboard,
+  listAppointments,
+  listClients,
+  listNotifications,
+  listReferrals,
+  logoutRequest,
+  markAllNotificationsRead,
+  markNotificationRead,
+  sendReferralMessage,
+  updateReferralStatus,
+  type AdminContentResult,
+  type AdminServicesResult,
+  type AuthUser,
+  type ClientListResult,
+  type DashboardData,
+} from "@/lib/api";
 import AdminSidebar from "./AdminSidebar";
 import AppointmentsView from "./AppointmentsView";
 import ClientsView from "./ClientsView";
 import ContentView from "./ContentView";
-import Icon from "./icons";
+import Icon, { type IconName } from "./icons";
 import NewReferralDialog, { type NewReferralInput } from "./NewReferralDialog";
 import OverviewView from "./OverviewView";
 import ReferralsView from "./ReferralsView";
 import ServicesView from "./ServicesView";
-import { cn } from "./AdminUi";
+import { cn, initialsOf } from "./AdminUi";
 
 type ReferralFilter = ReferralStatus | "All";
 
-export default function AdminShell() {
+interface Toast {
+  message: string;
+  tone: "success" | "error";
+}
+
+const REFERRAL_STATUS_CODE: Record<ReferralStatus, ReferralStatusCode> = {
+  New: "new",
+  "In review": "in_review",
+  Scheduled: "scheduled",
+  Active: "active",
+};
+
+function formatTodayLabel() {
+  try {
+    return new Intl.DateTimeFormat("en-AU", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      timeZone: "Australia/Sydney",
+    }).format(new Date());
+  } catch {
+    return "";
+  }
+}
+
+function notificationVisual(type: string): { icon: IconName; tone: string } {
+  const normalized = type.toLowerCase();
+  if (normalized.includes("referral")) {
+    return {
+      icon: "referrals",
+      tone: "bg-[#fffaeb] text-[#b54708]",
+    };
+  }
+  if (normalized.includes("appointment")) {
+    return {
+      icon: "calendar",
+      tone: "bg-[#eff8f6] text-[#164e4a]",
+    };
+  }
+  if (normalized.includes("subscribe") || normalized.includes("contact")) {
+    return {
+      icon: "mail",
+      tone: "bg-[#fef3f2] text-[#b42318]",
+    };
+  }
+  return {
+    icon: "bell",
+    tone: "bg-[#eef2f6] text-[#344054]",
+  };
+}
+
+interface AdminShellProps {
+  initialUser: AuthUser;
+}
+
+export default function AdminShell({ initialUser }: AdminShellProps) {
+  const router = useRouter();
   const [view, setView] = useState<AdminView>("overview");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [referrals, setReferrals] = useState<AdminReferral[]>(REFERRALS);
-  const [appointments, setAppointments] =
-    useState<AdminAppointment[]>(APPOINTMENTS);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [referrals, setReferrals] = useState<AdminReferral[]>([]);
+  const [appointments, setAppointments] = useState<AdminAppointment[]>([]);
+  const [appointmentDays, setAppointmentDays] = useState<AppointmentDay[]>([]);
+  const [weekLabel, setWeekLabel] = useState("");
+  const [clientsResult, setClientsResult] = useState<ClientListResult | null>(
+    null,
+  );
+  const [servicesResult, setServicesResult] =
+    useState<AdminServicesResult | null>(null);
+  const [contentResult, setContentResult] = useState<AdminContentResult | null>(
+    null,
+  );
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [query, setQuery] = useState("");
   const [referralFilter, setReferralFilter] =
     useState<ReferralFilter>("All");
   const [modalOpen, setModalOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [notificationsRead, setNotificationsRead] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    Promise.all([
+      getDashboard(),
+      listReferrals(),
+      listAppointments(),
+      listClients(),
+      getAdminServices(),
+      getContent(),
+      listNotifications(),
+    ])
+      .then(
+        ([
+          dashboardData,
+          referralsData,
+          appointmentsData,
+          clientsData,
+          servicesData,
+          contentData,
+          notificationsData,
+        ]) => {
+          if (cancelled) return;
+          setDashboard(dashboardData);
+          setReferrals(referralsData.referrals);
+          setAppointments(appointmentsData.appointments);
+          setAppointmentDays(appointmentsData.days);
+          setWeekLabel(appointmentsData.weekLabel);
+          setClientsResult(clientsData);
+          setServicesResult(servicesData);
+          setContentResult(contentData);
+          setNotifications(notificationsData.notifications);
+          setUnreadCount(notificationsData.unreadCount);
+        },
+      )
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof ApiError && error.status === 401) {
+          router.replace("/admin/login");
+          router.refresh();
+          return;
+        }
+        setLoadError(errorMessage(error));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadToken, router]);
 
   useEffect(() => {
     if (!toast) return;
-    const timeout = window.setTimeout(() => setToast(null), 3000);
+    const timeout = window.setTimeout(() => setToast(null), 3500);
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
@@ -54,6 +201,22 @@ export default function AdminShell() {
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, [mobileNavOpen]);
+
+  const showToast = useCallback((message: string, tone: Toast["tone"]) => {
+    setToast({ message, tone });
+  }, []);
+
+  const handleUnauthorizedOrMessage = useCallback(
+    (error: unknown) => {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/admin/login");
+        router.refresh();
+        return null;
+      }
+      return errorMessage(error);
+    },
+    [router],
+  );
 
   const closeModal = useCallback(() => setModalOpen(false), []);
 
@@ -72,50 +235,209 @@ export default function AdminShell() {
     setNotificationsOpen(false);
   };
 
-  const handleStatusChange = (ref: string, status: ReferralStatus) => {
-    setReferrals((previous) =>
-      previous.map((referral): AdminReferral =>
-        referral.ref === ref ? { ...referral, status } : referral,
-      ),
-    );
-    setToast(`${ref} moved to ${status}`);
-  };
-
-  const handleAddReferral = (input: NewReferralInput) => {
-    const highestRef = referrals.reduce((max, referral) => {
-      const numeric = Number.parseInt(referral.ref.replace("REF-", ""), 10);
-      return Number.isFinite(numeric) && numeric > max ? numeric : max;
-    }, 2040);
-    const ref = `REF-${highestRef + 1}`;
-
-    setReferrals((previous) => [
-      {
+  const handleStatusChange = async (
+    ref: string,
+    status: ReferralStatus,
+  ): Promise<boolean> => {
+    try {
+      const result = await updateReferralStatus(
         ref,
-        ...input,
-        received: "Just now",
-        status: "New",
-      },
-      ...previous,
-    ]);
-    setModalOpen(false);
-    setQuery("");
-    setReferralFilter("All");
-    setView("referrals");
-    setToast(`Referral ${ref} added for ${input.client}`);
+        REFERRAL_STATUS_CODE[status],
+      );
+      setReferrals((previous) =>
+        previous.map((referral) =>
+          referral.ref === ref ? result.referral : referral,
+        ),
+      );
+      setDashboard((previous) =>
+        previous
+          ? {
+              ...previous,
+              recentReferrals: previous.recentReferrals.map((referral) =>
+                referral.ref === ref ? result.referral : referral,
+              ),
+              newReferralCount:
+                status === "In review"
+                  ? Math.max(0, previous.newReferralCount - 1)
+                  : previous.newReferralCount,
+            }
+          : previous,
+      );
+      showToast(
+        `${ref} moved to ${status}${result.emailQueued ? " · status email queued" : ""}`,
+        "success",
+      );
+      return true;
+    } catch (error) {
+      const message = handleUnauthorizedOrMessage(error);
+      if (message) showToast(message, "error");
+      return false;
+    }
   };
 
-  const confirmAppointment = (id: string) => {
-    const target = appointments.find((appointment) => appointment.id === id);
-    if (!target || target.status === "Confirmed") return;
+  const handleSendMessage = async (
+    ref: string,
+    body: string,
+  ): Promise<boolean> => {
+    try {
+      const result = await sendReferralMessage(ref, body);
+      const delivery =
+        result.emailQueued && result.message.emailedTo
+          ? `emailed to ${result.message.emailedTo}`
+          : result.message.emailedTo
+            ? "added to referral history"
+            : "saved without email";
+      showToast(`Reply for ${ref} ${delivery}`, "success");
+      return true;
+    } catch (error) {
+      const message = handleUnauthorizedOrMessage(error);
+      if (message) showToast(message, "error");
+      return false;
+    }
+  };
 
-    setAppointments((previous) =>
-      previous.map((appointment): AdminAppointment =>
-        appointment.id === id
-          ? { ...appointment, status: "Confirmed" }
-          : appointment,
-      ),
-    );
-    setToast(`Visit confirmed for ${target.client}`);
+  const handleAddReferral = async (input: NewReferralInput): Promise<void> => {
+    try {
+      const result = await createReferral({
+        clientName: input.client,
+        phone: input.phone,
+        contactEmail: input.contactEmail || undefined,
+        suburb: input.suburb,
+        service: input.service,
+        referrer: input.referrer,
+        note: input.note,
+      });
+      const created = result.referral;
+      setReferrals((previous) => [
+        created,
+        ...previous.filter((referral) => referral.id !== created.id),
+      ]);
+      setDashboard((previous) =>
+        previous
+          ? {
+              ...previous,
+              newReferralsTotal: previous.newReferralsTotal + 1,
+              newReferralCount: previous.newReferralCount + 1,
+              recentReferrals: [
+                created,
+                ...previous.recentReferrals,
+              ].slice(0, 5),
+            }
+          : previous,
+      );
+      setModalOpen(false);
+      setQuery("");
+      setReferralFilter("All");
+      setView("referrals");
+      setMobileNavOpen(false);
+      setNotificationsOpen(false);
+      showToast(
+        `Referral ${created.ref} added for ${input.client}${result.emailQueued ? " · acknowledgement email queued" : ""}`,
+        "success",
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/admin/login");
+        router.refresh();
+        return;
+      }
+      throw error;
+    }
+  };
+
+  const handleConfirmAppointment = async (id: string): Promise<boolean> => {
+    try {
+      const result = await confirmAppointmentRequest(id);
+      setAppointments((previous) =>
+        previous.map((appointment) =>
+          appointment.id === id ? result.appointment : appointment,
+        ),
+      );
+      setDashboard((previous) =>
+        previous
+          ? {
+              ...previous,
+              todayVisits: previous.todayVisits.map((visit) =>
+                visit.id === id ? result.appointment : visit,
+              ),
+              confirmedVisits: previous.confirmedVisits + 1,
+              pendingVisits: Math.max(0, previous.pendingVisits - 1),
+            }
+          : previous,
+      );
+      showToast(
+        `Visit confirmed for ${result.appointment.client}${result.emailQueued ? " · confirmation email queued" : ""}`,
+        "success",
+      );
+      return true;
+    } catch (error) {
+      const message = handleUnauthorizedOrMessage(error);
+      if (message) showToast(message, "error");
+      return false;
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (unreadCount === 0) return;
+    try {
+      await markAllNotificationsRead();
+      setNotifications((previous) =>
+        previous.map((notification) => ({
+          ...notification,
+          isRead: true,
+        })),
+      );
+      setUnreadCount(0);
+    } catch (error) {
+      const message = handleUnauthorizedOrMessage(error);
+      if (message) showToast(message, "error");
+    }
+  };
+
+  const handleNotificationClick = async (notification: AdminNotification) => {
+    if (!notification.isRead) {
+      try {
+        await markNotificationRead(notification.id);
+        setNotifications((previous) =>
+          previous.map((item) =>
+            item.id === notification.id ? { ...item, isRead: true } : item,
+          ),
+        );
+        setUnreadCount((count) => Math.max(0, count - 1));
+      } catch (error) {
+        const message = handleUnauthorizedOrMessage(error);
+        if (message) showToast(message, "error");
+        return;
+      }
+    }
+    const type = notification.type.toLowerCase();
+    setNotificationsOpen(false);
+    if (type.includes("referral")) handleNavigate("referrals");
+    if (type.includes("appointment")) handleNavigate("appointments");
+  };
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logoutRequest();
+      router.replace("/admin/login");
+      router.refresh();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/admin/login");
+        router.refresh();
+        return;
+      }
+      showToast(errorMessage(error), "error");
+      setLoggingOut(false);
+    }
+  };
+
+  const handleRetry = () => {
+    setLoadError(null);
+    setLoading(true);
+    setReloadToken((value) => value + 1);
   };
 
   const newReferralCount = referrals.filter(
@@ -124,6 +446,58 @@ export default function AdminShell() {
   const pendingCount = appointments.filter(
     (appointment) => appointment.status === "Pending",
   ).length;
+  const todayLabel = dashboard?.todayLabel ?? formatTodayLabel();
+
+  if (loadError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-admin-bg px-4 text-admin-secondary">
+        <div className="w-full max-w-[420px] rounded-[12px] border border-admin-border bg-white p-6 text-center shadow-[0_12px_32px_rgba(16,24,40,0.08)]">
+          <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-[9px] border border-[#fecdca] bg-[#fef3f2] text-[#b42318]">
+            <Icon name="note" className="h-5 w-5" />
+          </span>
+          <h1 className="mt-4 text-[17px] font-semibold text-admin-ink">
+            Unable to load the operations hub
+          </h1>
+          <p className="mt-1.5 text-[12.5px] leading-relaxed text-admin-muted">
+            {loadError}
+          </p>
+          <div className="mt-5 flex justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              className="h-9 cursor-pointer rounded-[7px] border border-admin-border-strong bg-white px-3.5 text-[12px] font-semibold text-admin-secondary transition-colors hover:bg-admin-subtle disabled:cursor-default disabled:opacity-50"
+            >
+              {loggingOut ? "Signing out..." : "Sign out"}
+            </button>
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] bg-brand-dark px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-brand-darkHover"
+            >
+              Try again
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (loading && !dashboard) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-admin-bg px-4">
+        <div className="flex flex-col items-center gap-3 rounded-[12px] border border-admin-border bg-white px-8 py-7 text-center shadow-[0_12px_32px_rgba(16,24,40,0.06)]">
+          <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-admin-elevated border-t-brand-dark" />
+          <p className="text-[13px] font-semibold text-admin-ink">
+            Loading operations hub
+          </p>
+          <p className="text-[11.5px] text-admin-muted">
+            Fetching referrals, appointments and care updates...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-admin-bg text-admin-secondary">
@@ -134,6 +508,9 @@ export default function AdminShell() {
         pendingCount={pendingCount}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
+        user={initialUser}
+        onLogout={handleLogout}
+        loggingOut={loggingOut}
       />
 
       <div className="flex min-h-screen flex-col lg:pl-[232px] xl:pl-[256px]">
@@ -170,7 +547,7 @@ export default function AdminShell() {
                     name="calendar"
                     className="h-3.5 w-3.5 text-admin-faint lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
                   />
-                  Monday, 28 December
+                  {todayLabel}
                 </span>
               </nav>
 
@@ -203,7 +580,11 @@ export default function AdminShell() {
                 <button
                   type="button"
                   onClick={() => setNotificationsOpen((open) => !open)}
-                  aria-label="Notifications"
+                  aria-label={
+                    unreadCount > 0
+                      ? `Notifications (${unreadCount} unread)`
+                      : "Notifications"
+                  }
                   aria-expanded={notificationsOpen}
                   className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-[7px] border border-admin-border bg-white text-admin-secondary transition-colors hover:bg-admin-subtle lg:h-8 lg:w-8 xl:h-9 xl:w-9"
                 >
@@ -211,8 +592,10 @@ export default function AdminShell() {
                     name="bell"
                     className="h-4 w-4 lg:h-3.5 lg:w-3.5 xl:h-4 xl:w-4"
                   />
-                  {!notificationsRead && (
-                    <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#b54708] ring-2 ring-white lg:top-1 lg:right-1 xl:top-1.5 xl:right-1.5" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#b54708] px-1 text-[9px] leading-none font-semibold text-white ring-2 ring-white">
+                      {unreadCount > 9 ? "9+" : unreadCount}
+                    </span>
                   )}
                 </button>
 
@@ -231,56 +614,67 @@ export default function AdminShell() {
                         </p>
                         <button
                           type="button"
-                          onClick={() => setNotificationsRead(true)}
-                          disabled={notificationsRead}
+                          onClick={handleMarkAllRead}
+                          disabled={unreadCount === 0}
                           className="cursor-pointer text-[11px] font-semibold text-brand-dark transition-colors hover:text-brand-darkHover disabled:cursor-default disabled:text-admin-faint"
                         >
-                          {notificationsRead ? "All caught up" : "Mark all read"}
+                          {unreadCount === 0 ? "All caught up" : "Mark all read"}
                         </button>
                       </div>
-                      <ul className="divide-y divide-admin-divider">
-                        {NOTIFICATIONS.map((notification, index) => (
-                          <li
-                            key={notification.id}
-                            className="flex items-start gap-2.5 px-4 py-3 transition-colors hover:bg-admin-subtle"
-                          >
-                            <span
-                              className={cn(
-                                "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px]",
-                                index === 0
-                                  ? "bg-[#fffaeb] text-[#b54708]"
-                                  : index === 1
-                                    ? "bg-[#fef3f2] text-[#b42318]"
-                                    : "bg-[#eff8f6] text-[#164e4a]",
-                              )}
-                            >
-                              <Icon
-                                name={
-                                  index === 0
-                                    ? "referrals"
-                                    : index === 1
-                                      ? "clock"
-                                      : "calendar"
-                                }
-                                className="h-3.5 w-3.5"
-                              />
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-[12px] font-semibold text-admin-ink">
-                                {notification.title}
-                              </p>
-                              <p className="mt-0.5 text-[11px] leading-snug text-admin-muted">
-                                {notification.body}
-                              </p>
-                              <p className="mt-1 text-[10px] text-admin-faint">
-                                {notification.time}
-                              </p>
-                            </div>
-                            {!notificationsRead && index === 0 && (
-                              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#b54708]" />
-                            )}
+                      <ul className="max-h-[360px] divide-y divide-admin-divider overflow-y-auto">
+                        {notifications.length > 0 ? (
+                          notifications.map((notification) => {
+                            const visual = notificationVisual(notification.type);
+                            return (
+                              <li key={notification.id}>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleNotificationClick(notification)
+                                  }
+                                  className="flex w-full cursor-pointer items-start gap-2.5 px-4 py-3 text-left transition-colors hover:bg-admin-subtle"
+                                >
+                                  <span
+                                    className={cn(
+                                      "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px]",
+                                      visual.tone,
+                                    )}
+                                  >
+                                    <Icon
+                                      name={visual.icon}
+                                      className="h-3.5 w-3.5"
+                                    />
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <p
+                                      className={cn(
+                                        "text-[12px]",
+                                        notification.isRead
+                                          ? "font-medium text-admin-secondary"
+                                          : "font-semibold text-admin-ink",
+                                      )}
+                                    >
+                                      {notification.title}
+                                    </p>
+                                    <p className="mt-0.5 text-[11px] leading-snug text-admin-muted">
+                                      {notification.body}
+                                    </p>
+                                    <p className="mt-1 text-[10px] text-admin-faint">
+                                      {notification.time}
+                                    </p>
+                                  </div>
+                                  {!notification.isRead && (
+                                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#b54708]" />
+                                  )}
+                                </button>
+                              </li>
+                            );
+                          })
+                        ) : (
+                          <li className="px-4 py-8 text-center text-[12px] text-admin-muted">
+                            No notifications yet.
                           </li>
-                        ))}
+                        )}
                       </ul>
                     </div>
                   </>
@@ -305,14 +699,14 @@ export default function AdminShell() {
 
               <div className="hidden items-center gap-2.5 border-l border-admin-border pl-3 lg:flex">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-dark text-[11px] font-semibold text-white lg:h-7 lg:w-7 lg:text-[10px] xl:h-8 xl:w-8 xl:text-[11px]">
-                  AO
+                  {initialsOf(initialUser.name)}
                 </span>
                 <div className="leading-tight">
                   <p className="text-[12px] font-semibold text-admin-ink lg:text-[11px] xl:text-[12px]">
-                    Amara Okafor
+                    {initialUser.name}
                   </p>
                   <p className="mt-0.5 text-[10px] text-admin-muted lg:text-[9px] xl:text-[10px]">
-                    Care Coordinator
+                    {initialUser.roleLabel}
                   </p>
                 </div>
               </div>
@@ -321,10 +715,10 @@ export default function AdminShell() {
         </header>
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 pb-12 sm:px-6 lg:px-5 lg:pt-4 lg:pb-10 xl:px-8 xl:pt-6 xl:pb-12">
-          {view === "overview" && (
+          {view === "overview" && dashboard && (
             <OverviewView
-              referrals={referrals}
-              appointments={appointments}
+              dashboard={dashboard}
+              user={initialUser}
               onNavigate={handleNavigate}
             />
           )}
@@ -337,38 +731,77 @@ export default function AdminShell() {
               statusFilter={referralFilter}
               onStatusFilterChange={setReferralFilter}
               onStatusChange={handleStatusChange}
+              onSendMessage={handleSendMessage}
             />
           )}
 
           {view === "appointments" && (
             <AppointmentsView
               appointments={appointments}
-              onConfirm={confirmAppointment}
+              days={appointmentDays}
+              weekLabel={weekLabel}
+              onConfirm={handleConfirmAppointment}
             />
           )}
 
-          {view === "clients" && <ClientsView clients={CLIENTS} />}
+          {view === "clients" && clientsResult && (
+            <ClientsView
+              clients={clientsResult.clients}
+              counts={clientsResult.counts}
+            />
+          )}
 
-          {view === "services" && <ServicesView onNavigate={handleNavigate} />}
+          {view === "services" && servicesResult && (
+            <ServicesView
+              services={servicesResult.services}
+              activeClientsTotal={servicesResult.activeClientsTotal}
+              totalServices={servicesResult.totalServices}
+              capacityNote={servicesResult.capacityNote}
+              onNavigate={handleNavigate}
+            />
+          )}
 
-          {view === "content" && <ContentView />}
+          {view === "content" && contentResult && (
+            <ContentView
+              published={contentResult.published}
+              drafts={contentResult.drafts}
+              metrics={contentResult.metrics}
+            />
+          )}
         </main>
       </div>
 
       {modalOpen && (
-        <NewReferralDialog onClose={closeModal} onSubmit={handleAddReferral} />
+        <NewReferralDialog
+          onClose={closeModal}
+          onSubmit={handleAddReferral}
+          serviceOptions={servicesResult?.services.map((service) => service.title)}
+        />
       )}
 
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="admin-rise-in fixed right-1/2 bottom-5 z-[80] flex max-w-[calc(100vw-2rem)] translate-x-1/2 items-center gap-2.5 rounded-[8px] bg-brand-dark px-3.5 py-2.5 text-[12px] font-medium text-white shadow-[0_12px_32px_rgba(16,24,40,0.22)] sm:right-6 sm:translate-x-0 lg:gap-2 lg:px-3 lg:py-2 lg:text-[11px] xl:gap-2.5 xl:px-3.5 xl:py-2.5 xl:text-[12px]"
+          className={cn(
+            "admin-rise-in fixed right-1/2 bottom-5 z-[80] flex max-w-[calc(100vw-2rem)] translate-x-1/2 items-center gap-2.5 rounded-[8px] px-3.5 py-2.5 text-[12px] font-medium text-white shadow-[0_12px_32px_rgba(16,24,40,0.22)] sm:right-6 sm:translate-x-0 lg:gap-2 lg:px-3 lg:py-2 lg:text-[11px] xl:gap-2.5 xl:px-3.5 xl:py-2.5 xl:text-[12px]",
+            toast.tone === "error" ? "bg-[#7a271a]" : "bg-brand-dark",
+          )}
         >
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#c8ad6a] text-[#0e2f2c]">
-            <Icon name="check" className="h-3 w-3" />
+          <span
+            className={cn(
+              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
+              toast.tone === "error"
+                ? "bg-[#fecdca] text-[#7a271a]"
+                : "bg-[#c8ad6a] text-[#0e2f2c]",
+            )}
+          >
+            <Icon
+              name={toast.tone === "error" ? "close" : "check"}
+              className="h-3 w-3"
+            />
           </span>
-          <span className="truncate">{toast}</span>
+          <span className="truncate">{toast.message}</span>
         </div>
       )}
     </div>

@@ -1,26 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { SERVICE_STATS, type AdminView } from "@/data/admin";
-import { SERVICES } from "@/data/services";
+import type { AdminService, AdminView } from "@/data/admin";
 import Icon from "./icons";
 import { Card, ViewHeader, cn } from "./AdminUi";
 
 interface ServicesViewProps {
+  services: AdminService[];
+  activeClientsTotal: number;
+  totalServices: number;
+  capacityNote: string;
   onNavigate: (view: AdminView) => void;
 }
 
-export default function ServicesView({ onNavigate }: ServicesViewProps) {
+export default function ServicesView({
+  services,
+  activeClientsTotal,
+  totalServices,
+  capacityNote,
+  onNavigate,
+}: ServicesViewProps) {
   return (
     <div className="space-y-5 lg:space-y-4 xl:space-y-5">
       <ViewHeader
         eyebrow="Service portfolio"
         title="Services"
-        description="Monitor demand, capacity and delivery across the six support services offered by Sydney Care."
+        description={`Monitor demand, capacity and delivery across the ${totalServices} support ${totalServices === 1 ? "service" : "services"} offered by Sydney Care.`}
         aside={
           <span className="inline-flex w-fit items-center gap-1.5 rounded-[7px] border border-admin-border bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-admin-secondary shadow-[0_1px_2px_rgba(16,24,40,0.03)] lg:gap-1 lg:px-2 lg:py-1 lg:text-[10.5px] xl:gap-1.5 xl:px-2.5 xl:py-1.5 xl:text-[11.5px]">
             <span className="h-1.5 w-1.5 rounded-full bg-brand-gold lg:h-1 lg:w-1 xl:h-1.5 xl:w-1.5" />
-            6 services · 128 active clients
+            {totalServices} {totalServices === 1 ? "service" : "services"} ·{" "}
+            {activeClientsTotal} active{" "}
+            {activeClientsTotal === 1 ? "client" : "clients"}
           </span>
         }
       />
@@ -35,11 +46,11 @@ export default function ServicesView({ onNavigate }: ServicesViewProps) {
           </span>
           <div>
             <p className="text-[12.5px] leading-snug font-semibold text-[#7a2e0e] lg:text-[11.5px] xl:text-[12.5px]">
-              Operations note: Personal Care is at 92% capacity this fortnight.
+              Operations note: {capacityNote}
             </p>
             <p className="mt-1 max-w-[620px] text-[11.5px] leading-relaxed text-[#b54708] lg:text-[10.5px] xl:text-[11.5px]">
-              Consider rebalancing two visits to Social Support and reviewing
-              new intake with the referrals team before capacity tightens.
+              Review upcoming intake and rebalance visits across services
+              before capacity tightens.
             </p>
           </div>
         </div>
@@ -56,111 +67,127 @@ export default function ServicesView({ onNavigate }: ServicesViewProps) {
         </button>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:gap-3 xl:gap-4">
-        {SERVICES.map((service) => {
-          const stat = SERVICE_STATS[service.slug];
-          const capacityTone =
-            stat.capacity >= 90
-              ? "bg-[#d97706]"
-              : stat.capacity >= 70
-                ? "bg-brand-dark"
-                : "bg-brand-sage";
+      {services.length > 0 ? (
+        <div className="grid gap-4 md:grid-cols-2 lg:gap-3 xl:gap-4">
+          {services.map((service) => {
+            const capacityTone =
+              service.capacity >= 90
+                ? "bg-[#d97706]"
+                : service.capacity >= 70
+                  ? "bg-brand-dark"
+                  : "bg-brand-sage";
 
-          return (
-            <Card
-              key={service.slug}
-              className="flex flex-col p-4 sm:p-5 lg:p-3.5 xl:p-4"
-            >
-              <div className="flex items-start justify-between gap-3 lg:gap-2 xl:gap-3">
-                <div className="flex items-center gap-2.5 lg:gap-2 xl:gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-[7px] bg-admin-elevated text-[12px] font-semibold text-admin-secondary tabular-nums lg:h-7 lg:w-7 lg:text-[11px] xl:h-8 xl:w-8 xl:text-[12px]">
-                    {service.number}
-                  </span>
-                  <span className="inline-flex items-center rounded-[5px] bg-admin-elevated px-2 py-1 text-[10px] font-medium tracking-[0.04em] text-admin-secondary uppercase lg:px-1.5 lg:py-0.5 lg:text-[9px] xl:px-2 xl:py-1 xl:text-[10px]">
-                    {service.category}
-                  </span>
-                </div>
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[10.5px] font-semibold lg:gap-0.5 lg:text-[9.5px] xl:gap-1 xl:text-[10.5px]",
-                    stat.trend.startsWith("-")
-                      ? "bg-[#fef3f2] text-[#b42318]"
-                      : "bg-[#ecfdf3] text-[#067647]",
-                  )}
-                >
-                  <Icon
-                    name="trendUp"
+            return (
+              <Card
+                key={service.slug}
+                className="flex flex-col p-4 sm:p-5 lg:p-3.5 xl:p-4"
+              >
+                <div className="flex items-start justify-between gap-3 lg:gap-2 xl:gap-3">
+                  <div className="flex items-center gap-2.5 lg:gap-2 xl:gap-2.5">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-[7px] bg-admin-elevated text-[12px] font-semibold text-admin-secondary tabular-nums lg:h-7 lg:w-7 lg:text-[11px] xl:h-8 xl:w-8 xl:text-[12px]">
+                      {service.number}
+                    </span>
+                    <span className="inline-flex items-center rounded-[5px] bg-admin-elevated px-2 py-1 text-[10px] font-medium tracking-[0.04em] text-admin-secondary uppercase lg:px-1.5 lg:py-0.5 lg:text-[9px] xl:px-2 xl:py-1 xl:text-[10px]">
+                      {service.category}
+                    </span>
+                  </div>
+                  <span
                     className={cn(
-                      "h-3 w-3 lg:h-2.5 lg:w-2.5 xl:h-3 xl:w-3",
-                      stat.trend.startsWith("-") && "rotate-180",
+                      "inline-flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[10.5px] font-semibold lg:gap-0.5 lg:text-[9.5px] xl:gap-1 xl:text-[10.5px]",
+                      service.trend.startsWith("-")
+                        ? "bg-[#fef3f2] text-[#b42318]"
+                        : "bg-[#ecfdf3] text-[#067647]",
                     )}
-                  />
-                  {stat.trend}
-                </span>
-              </div>
-
-              <h2 className="mt-3.5 text-[16px] leading-tight font-semibold tracking-[-0.01em] text-admin-ink lg:mt-3 lg:text-[14px] xl:mt-3.5 xl:text-[16px]">
-                {service.title}
-              </h2>
-              <p className="mt-1.5 text-[12px] leading-relaxed text-admin-muted lg:mt-1 lg:text-[11px] xl:mt-1.5 xl:text-[12px]">
-                {service.description}
-              </p>
-
-              <div className="mt-4 grid grid-cols-2 divide-x divide-admin-border rounded-[8px] border border-admin-border bg-admin-subtle p-3 lg:mt-3.5 lg:rounded-[7px] lg:p-2.5 xl:mt-4 xl:rounded-[8px] xl:p-3">
-                <div className="pr-3">
-                  <p className="text-[10px] font-semibold tracking-[0.06em] text-admin-muted uppercase lg:text-[9px] xl:text-[10px]">
-                    Active clients
-                  </p>
-                  <p className="mt-1.5 text-[20px] leading-none font-semibold tracking-[-0.01em] text-admin-ink tabular-nums lg:mt-1 lg:text-[17px] xl:mt-1.5 xl:text-[20px]">
-                    {stat.activeClients}
-                  </p>
-                </div>
-                <div className="pl-3">
-                  <p className="text-[10px] font-semibold tracking-[0.06em] text-admin-muted uppercase lg:text-[9px] xl:text-[10px]">
-                    Weekly hours
-                  </p>
-                  <p className="mt-1.5 text-[20px] leading-none font-semibold tracking-[-0.01em] text-admin-ink tabular-nums lg:mt-1 lg:text-[17px] xl:mt-1.5 xl:text-[20px]">
-                    {stat.weeklyHours}
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-3.5 lg:mt-3 xl:mt-3.5">
-                <div className="flex items-center justify-between text-[11.5px] lg:text-[10px] xl:text-[11.5px]">
-                  <span className="text-admin-muted">Capacity used</span>
-                  <span className="font-semibold text-admin-ink tabular-nums">
-                    {stat.capacity}%
+                  >
+                    <Icon
+                      name="trendUp"
+                      className={cn(
+                        "h-3 w-3 lg:h-2.5 lg:w-2.5 xl:h-3 xl:w-3",
+                        service.trend.startsWith("-") && "rotate-180",
+                      )}
+                    />
+                    {service.trend}
                   </span>
                 </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-admin-elevated lg:mt-1 lg:h-1 xl:mt-1.5 xl:h-1.5">
-                  <div
-                    className={cn("h-full rounded-full", capacityTone)}
-                    style={{ width: `${stat.capacity}%` }}
-                  />
-                </div>
-              </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-admin-divider pt-3.5 lg:mt-3.5 lg:pt-3 xl:mt-4 xl:pt-3.5">
-                <Link
-                  href={`/services/${service.slug}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-brand-dark transition-colors hover:text-brand-darkHover lg:gap-0.5 lg:text-[10.5px] xl:gap-1 xl:text-[11.5px]"
-                >
-                  View service page
-                  <Icon
-                    name="arrowUpRight"
-                    className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
-                  />
-                </Link>
-                <span className="text-[10.5px] text-admin-muted lg:text-[9.5px] xl:text-[10.5px]">
-                  Updated today
-                </span>
-              </div>
-            </Card>
-          );
-        })}
-      </div>
+                <h2 className="mt-3.5 text-[16px] leading-tight font-semibold tracking-[-0.01em] text-admin-ink lg:mt-3 lg:text-[14px] xl:mt-3.5 xl:text-[16px]">
+                  {service.title}
+                </h2>
+                <p className="mt-1.5 text-[12px] leading-relaxed text-admin-muted lg:mt-1 lg:text-[11px] xl:mt-1.5 xl:text-[12px]">
+                  {service.description}
+                </p>
+
+                <div className="mt-4 grid grid-cols-2 divide-x divide-admin-border rounded-[8px] border border-admin-border bg-admin-subtle p-3 lg:mt-3.5 lg:rounded-[7px] lg:p-2.5 xl:mt-4 xl:rounded-[8px] xl:p-3">
+                  <div className="pr-3">
+                    <p className="text-[10px] font-semibold tracking-[0.06em] text-admin-muted uppercase lg:text-[9px] xl:text-[10px]">
+                      Active clients
+                    </p>
+                    <p className="mt-1.5 text-[20px] leading-none font-semibold tracking-[-0.01em] text-admin-ink tabular-nums lg:mt-1 lg:text-[17px] xl:mt-1.5 xl:text-[20px]">
+                      {service.activeClients}
+                    </p>
+                  </div>
+                  <div className="pl-3">
+                    <p className="text-[10px] font-semibold tracking-[0.06em] text-admin-muted uppercase lg:text-[9px] xl:text-[10px]">
+                      Weekly hours
+                    </p>
+                    <p className="mt-1.5 text-[20px] leading-none font-semibold tracking-[-0.01em] text-admin-ink tabular-nums lg:mt-1 lg:text-[17px] xl:mt-1.5 xl:text-[20px]">
+                      {service.weeklyHours}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3.5 lg:mt-3 xl:mt-3.5">
+                  <div className="flex items-center justify-between text-[11.5px] lg:text-[10px] xl:text-[11.5px]">
+                    <span className="text-admin-muted">Capacity used</span>
+                    <span className="font-semibold text-admin-ink tabular-nums">
+                      {service.capacity}%
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-admin-elevated lg:mt-1 lg:h-1 xl:mt-1.5 xl:h-1.5">
+                    <div
+                      className={cn("h-full rounded-full", capacityTone)}
+                      style={{
+                        width: `${Math.min(100, Math.max(0, service.capacity))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between border-t border-admin-divider pt-3.5 lg:mt-3.5 lg:pt-3 xl:mt-4 xl:pt-3.5">
+                  <Link
+                    href={`/services/${service.slug}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-brand-dark transition-colors hover:text-brand-darkHover lg:gap-0.5 lg:text-[10.5px] xl:gap-1 xl:text-[11.5px]"
+                  >
+                    View service page
+                    <Icon
+                      name="arrowUpRight"
+                      className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
+                    />
+                  </Link>
+                  <span className="text-[10.5px] text-admin-muted lg:text-[9.5px] xl:text-[10.5px]">
+                    Updated today
+                  </span>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      ) : (
+        <Card className="flex flex-col items-center justify-center px-6 py-12 text-center">
+          <span className="flex h-10 w-10 items-center justify-center rounded-[8px] border border-admin-border bg-admin-subtle text-admin-muted">
+            <Icon name="services" className="h-4 w-4" />
+          </span>
+          <p className="mt-3 text-[14px] font-semibold text-admin-ink">
+            No services configured
+          </p>
+          <p className="mt-1 max-w-[320px] text-[12px] leading-relaxed text-admin-muted">
+            Services added to the catalog will appear here with their demand
+            and capacity.
+          </p>
+        </Card>
+      )}
     </div>
   );
 }

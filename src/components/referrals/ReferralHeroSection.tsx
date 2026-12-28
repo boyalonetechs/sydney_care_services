@@ -36,8 +36,8 @@ export default function ReferralHeroSection() {
 
   return (
     <section className="w-full bg-brand-cream pt-14 pb-16 sm:pt-16 sm:pb-20 lg:pt-[123px] lg:pb-[90px]">
-      <div className="mx-auto max-w-[1440px] px-6 md:px-12 xl:px-[70px]">
-        <div className="mx-auto max-w-[941px] text-center">
+      <div className="mx-auto max-w-[1440px]md:px-12 xl:px-[70px]">
+        <div className="mx-auto max-w-[941px] px-2 text-center">
           <div className="flex items-center justify-center gap-3">
             <img
               src="/common/accent-line.svg"
@@ -88,7 +88,7 @@ export default function ReferralHeroSection() {
 
             <form
               onSubmit={handleSubmit}
-              className="rounded-[30px] bg-brand-cream p-5 sm:p-8 xl:min-h-[800px] xl:px-[30px] xl:py-[50px]"
+              className="rounded-[30px] lg:bg-brand-cream  sm:p-8 xl:min-h-[800px] xl:px-[30px] xl:py-[50px]"
             >
               <div className="grid grid-cols-1 gap-y-6 sm:grid-cols-2 sm:gap-x-[38px] xl:gap-y-[34px]">
                 <div>

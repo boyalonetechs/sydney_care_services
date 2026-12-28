@@ -9,8 +9,8 @@ export interface Service {
   icon: ServiceIconType;
   image: string;
   imageAlt: string;
-  imagePosition?: string;
   about: string;
+  helpMaxWidth: number;
   helpItems: string[];
 }
 
@@ -25,10 +25,10 @@ export const SERVICES: Service[] = [
     icon: "heart",
     image: "/services/service_hero.jpg",
     imageAlt:
-      "Smiling carer supporting an older woman seated at a table in her home",
-    imagePosition: "50% 28%",
+      "Smiling carer in blue scrubs sitting beside an older man at home",
     about:
       "Our Personal Care Assistance service provides compassionate, respectful and personalised support with everyday activities, helping older Australians maintain their dignity, comfort and independence in the familiarity of their own homes.",
+    helpMaxWidth: 728,
     helpItems: [
       "Assistance with bathing, showering and personal hygiene.",
       "Dressing and grooming support.",
@@ -47,19 +47,20 @@ export const SERVICES: Service[] = [
     description:
       "Practical support to keep your home safe, comfortable and welcoming.",
     icon: "home",
-    image: "/home/blog3.png",
-    imageAlt: "Carer supporting an older man in a bright, comfortable bedroom",
-    imagePosition: "50% 35%",
+    image: "/services/domestic-assistance.jpg",
+    imageAlt:
+      "Carer in a purple shirt pouring tea for an older woman in a bright kitchen",
     about:
-      "Our Domestic Assistance service provides practical help around the house, so your home stays clean, safe and comfortable. Our support workers work alongside you at your pace and to your preferences, helping with everyday tasks while respecting your routines and your space.",
+      "Our Domestic Assistance service helps older Australians maintain a clean, comfortable and safe living environment. We provide reliable household support tailored to individual needs, making everyday living easier while allowing clients to remain independent and comfortable in their own homes.",
+    helpMaxWidth: 453,
     helpItems: [
-      "Light cleaning of living areas, kitchens and bathrooms.",
-      "Vacuuming, mopping and dusting.",
-      "Laundry, ironing and linen changes.",
-      "Washing dishes and keeping the kitchen tidy.",
-      "Changing bed linen and freshening rooms.",
-      "Organising and decluttering living spaces.",
-      "Household tasks tailored to your routine and preferences.",
+      "General house cleaning and tidying.",
+      "Laundry, washing and ironing.",
+      "Changing bed linen and making beds.",
+      "Kitchen cleaning and dishwashing.",
+      "Bathroom and toilet cleaning.",
+      "Dusting, vacuuming and mopping floors.",
+      "General household organisation.",
     ],
   },
   {
@@ -70,20 +71,20 @@ export const SERVICES: Service[] = [
     description:
       "Support to connect with activities, appointments and your community.",
     icon: "community",
-    image: "/about/about_hero.jpg",
+    image: "/services/community-participation.jpg",
     imageAlt:
-      "Support worker walking alongside an older woman in a leafy park",
-    imagePosition: "50% 18%",
+      "Care team chatting with an older woman seated in a wheelchair in a clinic",
     about:
-      "Our Community Participation service supports you to get out and about, try new things and stay connected to the people and places that matter. Whether it's a social outing, an appointment or an activity you enjoy, we'll help you take part with confidence and at your own pace.",
+      "Our Community Participation service encourages older Australians to stay socially connected, engaged and active within their communities. We provide personalised support to help clients participate in meaningful activities, build relationships and enjoy new experiences while maintaining their independence and sense of belonging.",
+    helpMaxWidth: 564,
     helpItems: [
-      "Support to attend appointments and community events.",
-      "Accompanied outings to shops, cafés and local places.",
-      "Help accessing social groups, clubs and classes.",
-      "Support to try new hobbies and interests.",
-      "Transport assistance to activities and services.",
-      "Encouragement to build confidence and social connections.",
-      "Flexible support tailored to your goals and interests.",
+      "Attending community events and social gatherings.",
+      "Participating in recreational and leisure activities.",
+      "Visiting friends, family and local attractions.",
+      "Attending religious and cultural activities.",
+      "Accessing local clubs and community groups.",
+      "Participating in hobbies and personal interests.",
+      "Building meaningful social connections.",
     ],
   },
   {
@@ -94,20 +95,20 @@ export const SERVICES: Service[] = [
     description:
       "Meaningful conversation, shared activities and consistent connection.",
     icon: "heart",
-    image: "/about/value4.png",
+    image: "/services/social-support.jpg",
     imageAlt:
-      "Support worker sharing a warm laugh with an older man at home",
-    imagePosition: "50% 20%",
+      "Carer in purple scrubs kneeling to help an older woman put on her shoe at home",
     about:
-      "Our Social Support service is built around companionship and genuine connection. We match you with a friendly support worker who takes the time to get to know you and share in the things you enjoy, helping to reduce loneliness and bring more conversation, laughter and purpose into your week.",
+      "Our Social Support service focuses on promoting emotional wellbeing, reducing social isolation and helping older Australians maintain meaningful relationships. Through friendly companionship and personalised assistance, we create opportunities for connection, conversation and engagement, ensuring every client feels valued, included and supported.",
+    helpMaxWidth: 613,
     helpItems: [
-      "Regular friendly visits and phone check-ins.",
-      "Meaningful conversation and a listening ear.",
-      "Shared hobbies, games, crafts and interests.",
-      "Walks and outings in the local community.",
-      "Support to stay connected with family and friends.",
-      "Help building confidence in social settings.",
-      "Companionship tailored to your personality and interests.",
+      "Friendly companionship and meaningful conversations.",
+      "Regular social visits and check-ins.",
+      "Assistance with staying connected to family and friends.",
+      "Participation in social and recreational activities",
+      "Emotional encouragement and reassurance.",
+      "Support with hobbies and personal interests.",
+      "Accompanied visits and social outings.",
     ],
   },
   {
@@ -118,19 +119,20 @@ export const SERVICES: Service[] = [
     description:
       "Flexible support that gives families and informal carers time to rest.",
     icon: "home",
-    image: "/about/appointment.jpg",
-    imageAlt: "Older man resting comfortably on a park bench",
-    imagePosition: "50% 45%",
+    image: "/services/respite-care.jpg",
+    imageAlt:
+      "Carer in a white coat showing a tablet to an older woman seated on a sofa",
     about:
-      "Our Respite Care service gives families and informal carers time to rest, recharge and care for their own wellbeing, with the peace of mind that their loved one is in caring hands. We provide flexible, dependable support in the home or community, shaped around your family's routines and needs.",
+      "Our Respite Care service provides temporary support for older Australians, giving family members and regular caregivers time to rest, recharge and attend to their personal needs. We ensure clients continue receiving compassionate, reliable and personalised care in a safe and comfortable environment while their usual caregivers take a well-deserved break.",
+    helpMaxWidth: 566,
     helpItems: [
-      "Short-term and regular in-home respite visits.",
-      "Support with daily routines while you take a break.",
-      "Companionship and activities for your loved one.",
-      "Flexible bookings, including weekends and overnight options.",
-      "Support during appointments, outings and social activities.",
-      "Emergency and planned respite arrangements.",
-      "Consistent, compassionate care from a familiar support worker.",
+      "Temporary personal care and daily living assistance.",
+      "Companionship and social engagement.",
+      "Mobility and everyday activity support.",
+      "Supervision and general wellbeing checks.",
+      "Assistance with household routines.",
+      "Short-term in-home care arrangements.",
+      "Flexible support during caregiver breaks or emergencies.",
     ],
   },
   {
@@ -141,20 +143,20 @@ export const SERVICES: Service[] = [
     description:
       "Help planning and preparing nourishing meals around your preferences.",
     icon: "community",
-    image: "/home/cta.jpg",
+    image: "/services/meal-preparation.jpg",
     imageAlt:
-      "Health professional discussing meal planning with an older man in a kitchen",
-    imagePosition: "50% 50%",
+      "Two women preparing fresh vegetables together in a bright blue kitchen",
     about:
-      "Our Meal Preparation service makes it easier to enjoy wholesome, home-cooked meals that suit your tastes, dietary needs and health goals. Our support workers can help with planning, shopping and cooking, so mealtimes feel nourishing, enjoyable and stress-free.",
+      "Our Meal Preparation service supports older Australians in enjoying nutritious, balanced and enjoyable meals that meet their individual dietary needs and preferences. We provide practical assistance with meal planning and preparation, making mealtimes easier while promoting healthy eating, independence and overall wellbeing.",
+    helpMaxWidth: 660,
     helpItems: [
-      "Meal planning and menu ideas based on your preferences.",
-      "Assistance with grocery shopping and unpacking.",
-      "Help preparing and cooking fresh, nourishing meals.",
-      "Support with special dietary requirements and textures.",
-      "Safe food storage, labelling and hygiene.",
-      "Batch cooking and freezer meal preparation.",
-      "Keeping the kitchen clean and tidy after meals.",
+      "Planning balanced and nutritious meals.",
+      "Preparing fresh, home-cooked meals.",
+      "Assistance with chopping, peeling and food preparation.",
+      "Preparing meals according to dietary requirements.",
+      "Supporting individual food preferences and cultural choices.",
+      "Safe food storage and kitchen organisation.",
+      "Assistance with serving meals.",
     ],
   },
 ];

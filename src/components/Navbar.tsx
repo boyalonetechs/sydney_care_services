@@ -15,7 +15,7 @@ const NAV_ITEMS = [
 export type NavKey = (typeof NAV_ITEMS)[number]["key"] | "contact";
 
 interface NavbarProps {
-  active?: NavKey;
+  active?: NavKey | null;
 }
 
 const BrandLogo = () => (

@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  CARE_HOURS_TREND,
   SERVICE_STATS,
   TEAM_ON_SHIFT,
   WEEKLY_HOURS,
@@ -26,14 +25,24 @@ interface OverviewViewProps {
   onNavigate: (view: AdminView) => void;
 }
 
+type TrendTone = "positive" | "warning" | "neutral";
+
 interface OverviewStat {
   label: string;
   value: string;
-  delta: string;
+  unit?: string;
+  trend: string;
+  trendTone: TrendTone;
   footer: string;
   icon: IconName;
   tone: string;
 }
+
+const TREND_TONES: Record<TrendTone, string> = {
+  positive: "bg-[#ecfdf3] text-[#067647]",
+  warning: "bg-[#fffaeb] text-[#b54708]",
+  neutral: "bg-admin-elevated text-admin-secondary",
+};
 
 const CHART = {
   width: 680,
@@ -76,20 +85,6 @@ const DELIVERED_LINE = linePath(DELIVERED_POINTS);
 const DELIVERED_AREA = `${DELIVERED_LINE} L${DELIVERED_POINTS[DELIVERED_POINTS.length - 1].x.toFixed(1)} ${BASELINE} L${DELIVERED_POINTS[0].x.toFixed(1)} ${BASELINE} Z`;
 const PLANNED_LINE = linePath(PLANNED_POINTS);
 
-const SPARK_POINTS = CARE_HOURS_TREND.map((value, index) => {
-  const min = Math.min(...CARE_HOURS_TREND);
-  const max = Math.max(...CARE_HOURS_TREND);
-  return {
-    x: (index / (CARE_HOURS_TREND.length - 1)) * 128 + 2,
-    y: 38 - ((value - min) / (max - min)) * 30,
-  };
-});
-const SPARK_LINE = SPARK_POINTS.map(
-  (point, index) =>
-    `${index === 0 ? "M" : "L"}${point.x.toFixed(1)} ${point.y.toFixed(1)}`,
-).join(" ");
-const SPARK_AREA = `${SPARK_LINE} L130 40 L2 40 Z`;
-
 export default function OverviewView({
   referrals,
   appointments,
@@ -113,165 +108,125 @@ export default function OverviewView({
   );
   const stats: OverviewStat[] = [
     {
+      label: "Care hours delivered",
+      value: "412",
+      unit: "hrs",
+      trend: "+12% vs last week",
+      trendTone: "positive",
+      footer: "Across six support services",
+      icon: "heart",
+      tone: "bg-[#eff8f6] text-[#164e4a]",
+    },
+    {
       label: "Active clients",
       value: "128",
-      delta: "+6 this month",
-      footer: "Across six support services",
+      trend: "+6 this month",
+      trendTone: "positive",
+      footer: "Receiving regular support",
       icon: "clients",
-      tone: "bg-[#e3efe7] text-[#1f574b]",
+      tone: "bg-[#eef2f6] text-[#344054]",
     },
     {
       label: "New referrals",
       value: String(referrals.length),
-      delta: newReferralCount > 0 ? `${newReferralCount} to review` : "All reviewed",
+      trend:
+        newReferralCount > 0 ? `${newReferralCount} to review` : "All reviewed",
+      trendTone: newReferralCount > 0 ? "warning" : "positive",
       footer: "Average response 4.2 hrs",
       icon: "referrals",
-      tone: "bg-[#f5edd8] text-[#786224]",
+      tone: "bg-[#fffaeb] text-[#b54708]",
     },
     {
       label: "Upcoming visits",
       value: String(appointments.length),
-      delta: "Mon–Fri",
-      footer: `${confirmedVisits} confirmed · ${pendingVisits} pending`,
+      trend: `${confirmedVisits} confirmed`,
+      trendTone: "neutral",
+      footer: `${pendingVisits} pending this week`,
       icon: "calendar",
-      tone: "bg-[#dcebe9] text-[#164e4a]",
+      tone: "bg-[#eff8f6] text-[#164e4a]",
     },
   ];
 
   return (
-    <div className="space-y-6 lg:space-y-5 xl:space-y-6">
+    <div className="space-y-5 lg:space-y-4 xl:space-y-5">
       <ViewHeader
         eyebrow="Monday, 28 December"
-        title="Good morning, Amara."
+        title="Overview"
         description={
           newReferralCount > 0
-            ? `${newReferralCount} new ${newReferralCount === 1 ? "referral awaits" : "referrals await"} a first review and ${todayVisits.length} visits are scheduled today.`
-            : `You're all caught up on new referrals. ${todayVisits.length} visits are scheduled today.`
+            ? `Welcome back, Amara. ${newReferralCount} new ${newReferralCount === 1 ? "referral awaits" : "referrals await"} a first review and ${todayVisits.length} visits are scheduled today.`
+            : `Welcome back, Amara. You're all caught up on new referrals and ${todayVisits.length} visits are scheduled today.`
+        }
+        aside={
+          <span className="inline-flex w-fit items-center gap-1.5 rounded-[7px] border border-admin-border bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-admin-secondary shadow-[0_1px_2px_rgba(16,24,40,0.03)] lg:px-2 lg:py-1 lg:text-[10.5px] xl:px-2.5 xl:py-1.5 xl:text-[11.5px]">
+            <Icon
+              name="calendar"
+              className="h-3.5 w-3.5 text-admin-muted lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
+            />
+            Week of 28 Dec
+          </span>
         }
       />
 
-      <div className="grid gap-4 lg:gap-3 xl:grid-cols-12 xl:gap-4">
-        <section className="relative overflow-hidden rounded-[24px] bg-[linear-gradient(135deg,#164e4a_0%,#0f3c38_100%)] p-6 text-brand-cream shadow-[0_12px_32px_rgba(22,78,74,0.16)] lg:rounded-[20px] lg:p-4 xl:col-span-4 xl:rounded-[24px] xl:p-6">
+      <div className="grid gap-3 sm:grid-cols-2 lg:gap-3 xl:grid-cols-4 xl:gap-4">
+        {stats.map((stat) => (
           <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-16 -right-12 h-48 w-48 rounded-full bg-[radial-gradient(circle,rgba(184,159,93,0.32),transparent_68%)]"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-20 -left-14 h-48 w-48 rounded-full border border-white/[0.07]"
-          />
-
-          <div className="relative flex items-start justify-between">
-            <div>
-              <p className="text-[10.5px] font-semibold tracking-[0.18em] text-brand-sage/85 uppercase lg:text-[9px] lg:tracking-[0.14em] xl:text-[10.5px] xl:tracking-[0.18em]">
-                Care hours delivered
-              </p>
-              <p className="mt-4 flex items-baseline gap-2 lg:mt-3 xl:mt-4">
-                <span className="font-serif text-[52px] leading-none font-semibold text-brand-cream tabular-nums lg:text-[42px] xl:text-[52px]">
-                  412
-                </span>
-                <span className="text-[13px] font-medium text-brand-sage/80 lg:text-[11.5px] xl:text-[13px]">
-                  hrs
-                </span>
-              </p>
-              <p className="mt-2 text-[12px] text-[#d5e4dc]/70 lg:mt-1.5 lg:text-[11px] xl:mt-2 xl:text-[12px]">
-                This week across six services
-              </p>
-            </div>
-            <span className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-white/10 text-[#e4d3a3] lg:h-8 lg:w-8 lg:rounded-[11px] xl:h-10 xl:w-10 xl:rounded-[14px]">
-              <Icon
-                name="heart"
-                className="h-5 w-5 lg:h-4 lg:w-4 xl:h-5 xl:w-5"
-              />
-            </span>
-          </div>
-
-          <div className="relative mt-5 flex items-end justify-between gap-4 lg:mt-4 xl:mt-5">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-[#e7efe9] lg:gap-1 lg:px-2 lg:py-0.5 lg:text-[10px] xl:gap-1.5 xl:px-2.5 xl:py-1 xl:text-[11px]">
-              <Icon
-                name="trendUp"
-                className="h-3.5 w-3.5 text-[#d9c187] lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
-              />
-              +12% vs last week
-            </span>
-            <svg
-              viewBox="0 0 132 42"
-              className="h-[42px] w-[132px] shrink-0 lg:h-[34px] lg:w-[104px] xl:h-[42px] xl:w-[132px]"
-              aria-hidden="true"
-            >
-              <defs>
-                <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#b89f5d" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#b89f5d" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              <path d={SPARK_AREA} fill="url(#sparkFill)" />
-              <path
-                d={SPARK_LINE}
-                fill="none"
-                stroke="#d9c187"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <circle
-                cx={SPARK_POINTS[SPARK_POINTS.length - 1].x}
-                cy={SPARK_POINTS[SPARK_POINTS.length - 1].y}
-                r="2.8"
-                fill="#f4f1ea"
-              />
-            </svg>
-          </div>
-        </section>
-
-        <div className="grid gap-4 sm:grid-cols-3 lg:gap-3 xl:col-span-8 xl:gap-4">
-          {stats.map((stat) => (
-            <div
-              key={stat.label}
-              className="rounded-[22px] border border-[#e7e0d1] bg-white p-5 lg:rounded-[18px] lg:p-4 xl:rounded-[22px] xl:p-5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={cn(
-                    "flex h-9 w-9 items-center justify-center rounded-[12px] lg:h-8 lg:w-8 lg:rounded-[10px] xl:h-9 xl:w-9 xl:rounded-[12px]",
-                    stat.tone,
-                  )}
-                >
-                  <Icon
-                    name={stat.icon}
-                    className="h-[18px] w-[18px] lg:h-4 lg:w-4 xl:h-[18px] xl:w-[18px]"
-                  />
-                </span>
-                <span className="rounded-full bg-[#f6f2e9] px-2 py-1 text-[10px] font-semibold whitespace-nowrap text-brand-dark/65 lg:px-1.5 lg:py-0.5 lg:text-[9px] xl:px-2 xl:py-1 xl:text-[10px]">
-                  {stat.delta}
-                </span>
-              </div>
-              <p className="mt-4 font-serif text-[36px] leading-none font-semibold text-brand-dark tabular-nums lg:mt-3 lg:text-[30px] xl:mt-4 xl:text-[36px]">
-                {stat.value}
-              </p>
-              <p className="mt-2 text-[13px] font-semibold text-brand-text/80 lg:mt-1.5 lg:text-[11.5px] xl:mt-2 xl:text-[13px]">
+            key={stat.label}
+            className="rounded-[10px] border border-admin-border bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] lg:rounded-[9px] lg:p-3.5 xl:rounded-[10px] xl:p-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-[11.5px] font-medium text-admin-muted lg:text-[10.5px] xl:text-[11.5px]">
                 {stat.label}
               </p>
-              <p className="mt-1 text-[11.5px] text-brand-muted lg:text-[10px] xl:text-[11.5px]">
-                {stat.footer}
-              </p>
+              <span
+                className={cn(
+                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] lg:h-7 lg:w-7 xl:h-8 xl:w-8",
+                  stat.tone,
+                )}
+              >
+                <Icon
+                  name={stat.icon}
+                  className="h-4 w-4 lg:h-3.5 lg:w-3.5 xl:h-4 xl:w-4"
+                />
+              </span>
             </div>
-          ))}
-        </div>
+            <p className="mt-2 flex items-baseline gap-1.5 text-[28px] leading-none font-semibold tracking-[-0.02em] text-admin-ink tabular-nums lg:mt-1.5 lg:text-[24px] xl:mt-2 xl:text-[28px]">
+              {stat.value}
+              {stat.unit && (
+                <span className="text-[12px] font-medium text-admin-muted lg:text-[11px] xl:text-[12px]">
+                  {stat.unit}
+                </span>
+              )}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 lg:mt-2.5 xl:mt-3">
+              <span
+                className={cn(
+                  "inline-flex items-center rounded-[5px] px-1.5 py-0.5 text-[10.5px] font-semibold lg:text-[9.5px] xl:text-[10.5px]",
+                  TREND_TONES[stat.trendTone],
+                )}
+              >
+                {stat.trend}
+              </span>
+              <span className="truncate text-[11px] text-admin-muted lg:text-[10px] xl:text-[11px]">
+                {stat.footer}
+              </span>
+            </div>
+          </div>
+        ))}
       </div>
 
       <div className="grid gap-4 lg:gap-3 xl:grid-cols-12 xl:gap-4">
-        <Card className="flex flex-col p-5 sm:p-6 lg:p-4 xl:col-span-7 xl:p-6">
+        <Card className="flex flex-col p-4 sm:p-5 lg:p-3.5 xl:col-span-8 xl:p-4">
           <div className="flex flex-wrap items-start justify-between gap-4 lg:gap-3 xl:gap-4">
             <div>
-              <h2 className="font-serif text-[21px] leading-tight font-semibold text-brand-dark lg:text-[18px] xl:text-[21px]">
+              <h2 className="text-[15px] leading-tight font-semibold text-admin-ink lg:text-[13.5px] xl:text-[15px]">
                 Care hours by day
               </h2>
-              <p className="mt-1 text-[12px] text-brand-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
+              <p className="mt-1 text-[12px] text-admin-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
                 Delivered against planned · week of 28 Dec
               </p>
             </div>
-            <div className="flex items-center gap-4 text-[11px] font-medium text-brand-text/65 lg:gap-3 lg:text-[10px] xl:gap-4 xl:text-[11px]">
+            <div className="flex items-center gap-4 text-[11px] font-medium text-admin-muted lg:gap-3 lg:text-[10px] xl:gap-4 xl:text-[11px]">
               <span className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-brand-dark" />
                 Delivered
@@ -283,7 +238,7 @@ export default function OverviewView({
             </div>
           </div>
 
-          <div className="mt-5 overflow-x-auto pb-1 lg:mt-3 xl:mt-5">
+          <div className="mt-4 overflow-x-auto pb-1 lg:mt-3 xl:mt-4">
             <svg
               viewBox={`0 0 ${CHART.width} ${CHART.height}`}
               className="h-auto w-full min-w-[520px] lg:min-w-0 xl:min-w-[520px]"
@@ -292,8 +247,8 @@ export default function OverviewView({
             >
               <defs>
                 <linearGradient id="hoursFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#9dbbae" stopOpacity="0.45" />
-                  <stop offset="100%" stopColor="#9dbbae" stopOpacity="0.03" />
+                  <stop offset="0%" stopColor="#164e4a" stopOpacity="0.14" />
+                  <stop offset="100%" stopColor="#164e4a" stopOpacity="0.01" />
                 </linearGradient>
               </defs>
 
@@ -306,7 +261,7 @@ export default function OverviewView({
                       x2={CHART.width - CHART.right}
                       y1={y}
                       y2={y}
-                      stroke="#ece6da"
+                      stroke="#eef0f3"
                       strokeWidth="1"
                       strokeDasharray={value === 0 ? undefined : "3 5"}
                     />
@@ -315,7 +270,7 @@ export default function OverviewView({
                       y={y + 3}
                       textAnchor="end"
                       fontSize="10"
-                      fill="#8b958f"
+                      fill="#98a2b3"
                     >
                       {value}
                     </text>
@@ -328,16 +283,16 @@ export default function OverviewView({
                 d={PLANNED_LINE}
                 fill="none"
                 stroke="#b89f5d"
-                strokeWidth="1.6"
-                strokeDasharray="5 5"
+                strokeWidth="1.5"
+                strokeDasharray="5 4"
                 strokeLinecap="round"
-                opacity="0.85"
+                opacity="0.9"
               />
               <path
                 d={DELIVERED_LINE}
                 fill="none"
                 stroke="#164e4a"
-                strokeWidth="2.4"
+                strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -349,10 +304,10 @@ export default function OverviewView({
                     key={WEEKLY_HOURS[index].day}
                     cx={point.x}
                     cy={point.y}
-                    r={isLast ? 4 : 3}
+                    r={isLast ? 3.5 : 2.5}
                     fill={isLast ? "#b89f5d" : "#ffffff"}
-                    stroke={isLast ? "#f4f1ea" : "#164e4a"}
-                    strokeWidth={isLast ? 1.5 : 2}
+                    stroke={isLast ? "#ffffff" : "#164e4a"}
+                    strokeWidth={isLast ? 1.5 : 1.8}
                   />
                 );
               })}
@@ -365,7 +320,7 @@ export default function OverviewView({
                   textAnchor="middle"
                   fontSize="10.5"
                   fontWeight="500"
-                  fill="#6f7b75"
+                  fill="#667085"
                 >
                   {entry.day}
                 </text>
@@ -373,79 +328,75 @@ export default function OverviewView({
             </svg>
           </div>
 
-          <div className="mt-4 grid grid-cols-3 divide-x divide-[#eee8dc] border-t border-[#f0ebe0] pt-4 lg:mt-3 lg:pt-3 xl:mt-4 xl:pt-4">
+          <div className="mt-3 grid grid-cols-3 divide-x divide-admin-border border-t border-admin-divider pt-3 lg:mt-2.5 lg:pt-2.5 xl:mt-3 xl:pt-3">
             <div className="pr-3">
-              <p className="text-[10px] font-semibold tracking-[0.14em] text-brand-muted uppercase lg:text-[8.5px] lg:tracking-[0.1em] xl:text-[10px] xl:tracking-[0.14em]">
+              <p className="text-[10px] font-semibold tracking-[0.06em] text-admin-muted uppercase lg:text-[9px] xl:text-[10px]">
                 Delivered
               </p>
-              <p className="mt-1.5 font-serif text-[20px] leading-none font-semibold text-brand-dark tabular-nums lg:mt-1 lg:text-[17px] xl:mt-1.5 xl:text-[20px]">
+              <p className="mt-1 text-[18px] leading-none font-semibold tracking-[-0.01em] text-admin-ink tabular-nums lg:mt-0.5 lg:text-[15px] xl:mt-1 xl:text-[18px]">
                 412 hrs
               </p>
             </div>
             <div className="px-3">
-              <p className="text-[10px] font-semibold tracking-[0.14em] text-brand-muted uppercase lg:text-[8.5px] lg:tracking-[0.1em] xl:text-[10px] xl:tracking-[0.14em]">
+              <p className="text-[10px] font-semibold tracking-[0.06em] text-admin-muted uppercase lg:text-[9px] xl:text-[10px]">
                 Planned
               </p>
-              <p className="mt-1.5 font-serif text-[20px] leading-none font-semibold text-brand-dark tabular-nums lg:mt-1 lg:text-[17px] xl:mt-1.5 xl:text-[20px]">
+              <p className="mt-1 text-[18px] leading-none font-semibold tracking-[-0.01em] text-admin-ink tabular-nums lg:mt-0.5 lg:text-[15px] xl:mt-1 xl:text-[18px]">
                 428 hrs
               </p>
             </div>
             <div className="pl-3">
-              <p className="text-[10px] font-semibold tracking-[0.14em] text-brand-muted uppercase lg:text-[8.5px] lg:tracking-[0.1em] xl:text-[10px] xl:tracking-[0.14em]">
+              <p className="text-[10px] font-semibold tracking-[0.06em] text-admin-muted uppercase lg:text-[9px] xl:text-[10px]">
                 Completion
               </p>
-              <p className="mt-1.5 font-serif text-[20px] leading-none font-semibold text-brand-dark tabular-nums lg:mt-1 lg:text-[17px] xl:mt-1.5 xl:text-[20px]">
+              <p className="mt-1 text-[18px] leading-none font-semibold tracking-[-0.01em] text-admin-ink tabular-nums lg:mt-0.5 lg:text-[15px] xl:mt-1 xl:text-[18px]">
                 96%
               </p>
             </div>
           </div>
         </Card>
 
-        <Card className="flex h-full flex-col p-5 sm:p-6 lg:p-4 xl:col-span-5 xl:p-6">
+        <Card className="flex h-full flex-col p-4 sm:p-5 lg:p-3.5 xl:col-span-4 xl:p-4">
           <div className="flex items-start justify-between gap-3 lg:gap-2 xl:gap-3">
             <div>
-              <h2 className="font-serif text-[21px] leading-tight font-semibold text-brand-dark lg:text-[18px] xl:text-[21px]">
+              <h2 className="text-[15px] leading-tight font-semibold text-admin-ink lg:text-[13.5px] xl:text-[15px]">
                 Today&apos;s schedule
               </h2>
-              <p className="mt-1 text-[12px] text-brand-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
+              <p className="mt-1 text-[12px] text-admin-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
                 Monday, 28 December · {todayVisits.length} visits
               </p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate("appointments")}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[11.5px] font-semibold text-brand-dark transition-colors hover:bg-[#f4f0e6] lg:text-[10px] xl:text-[11.5px]"
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-[6px] border border-admin-border bg-white px-2 text-[11px] font-medium text-admin-secondary transition-colors hover:bg-admin-subtle lg:h-6.5 lg:px-1.5 lg:text-[10px] xl:h-7 xl:px-2 xl:text-[11px]"
             >
               Calendar
               <Icon
                 name="arrowRight"
-                className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
+                className="h-3 w-3 lg:h-2.5 lg:w-2.5 xl:h-3 xl:w-3"
               />
             </button>
           </div>
 
-          <ul className="mt-4 flex flex-1 flex-col divide-y divide-[#f0ebe0] lg:mt-3 xl:mt-4">
+          <ul className="mt-3 flex flex-1 flex-col divide-y divide-admin-divider lg:mt-2.5 xl:mt-3">
             {todayVisits.map((appointment) => (
               <li
                 key={appointment.id}
-                className="flex items-center gap-3 py-2.5 lg:gap-2.5 lg:py-2 xl:gap-3 xl:py-2.5"
+                className="flex items-center gap-2.5 py-2.5 lg:gap-2 lg:py-2 xl:gap-2.5 xl:py-2.5"
               >
-                <span className="w-[52px] shrink-0 text-[12px] leading-tight font-semibold text-brand-dark tabular-nums lg:w-[46px] lg:text-[11px] xl:w-[52px] xl:text-[12px]">
+                <span className="w-[48px] shrink-0 text-[11.5px] leading-tight font-semibold text-admin-ink tabular-nums lg:w-[44px] lg:text-[10.5px] xl:w-[48px] xl:text-[11.5px]">
                   {appointment.time}
-                  <span className="mt-0.5 block text-[10px] font-normal text-brand-muted lg:text-[9px] xl:text-[10px]">
+                  <span className="mt-0.5 block text-[10px] font-normal text-admin-muted lg:text-[9px] xl:text-[10px]">
                     {appointment.duration}
                   </span>
                 </span>
-                <Avatar
-                  name={appointment.client}
-                  size="md"
-                  className="lg:h-8 lg:w-8 lg:text-[10.5px] xl:h-9 xl:w-9 xl:text-[11.5px]"
-                />
+                <Avatar name={appointment.client} size="md" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12.5px] font-semibold text-brand-text lg:text-[11.5px] xl:text-[12.5px]">
+                  <p className="truncate text-[12px] font-medium text-admin-ink lg:text-[11px] xl:text-[12px]">
                     {appointment.client}
                   </p>
-                  <p className="mt-0.5 truncate text-[11px] text-brand-muted lg:text-[10px] xl:text-[11px]">
+                  <p className="mt-0.5 truncate text-[11px] text-admin-muted lg:text-[10px] xl:text-[11px]">
                     {appointment.service} · {appointment.carer}
                   </p>
                 </div>
@@ -454,9 +405,9 @@ export default function OverviewView({
             ))}
           </ul>
 
-          <div className="mt-3 flex items-center justify-between border-t border-[#f0ebe0] pt-4 lg:mt-2 lg:pt-3 xl:mt-3 xl:pt-4">
-            <div className="flex items-center gap-2.5 lg:gap-2 xl:gap-2.5">
-              <div className="flex -space-x-2">
+          <div className="mt-2.5 flex items-center justify-between border-t border-admin-divider pt-3 lg:pt-2.5 xl:mt-3 xl:pt-3">
+            <div className="flex items-center gap-2 lg:gap-1.5 xl:gap-2">
+              <div className="flex -space-x-1.5">
                 {TEAM_ON_SHIFT.map((member) => (
                   <Avatar
                     key={member.name}
@@ -466,11 +417,11 @@ export default function OverviewView({
                   />
                 ))}
               </div>
-              <p className="text-[11.5px] text-brand-text/65 lg:text-[10.5px] xl:text-[11.5px]">
+              <p className="text-[11px] text-admin-muted lg:text-[10px] xl:text-[11px]">
                 {TEAM_ON_SHIFT.length} carers on shift
               </p>
             </div>
-            <span className="text-[10.5px] font-semibold tracking-[0.12em] text-brand-muted uppercase lg:text-[9.5px] lg:tracking-[0.08em] xl:text-[10.5px] xl:tracking-[0.12em]">
+            <span className="text-[10px] font-semibold tracking-[0.06em] text-admin-muted uppercase lg:text-[9px] xl:text-[10px]">
               {todayVisits.reduce((total, visit) => {
                 const parsed = Number.parseFloat(visit.duration);
                 return total + (Number.isFinite(parsed) ? parsed : 0);
@@ -482,59 +433,55 @@ export default function OverviewView({
       </div>
 
       <div className="grid gap-4 lg:gap-3 xl:grid-cols-12 xl:gap-4">
-        <Card className="p-5 sm:p-6 lg:p-4 xl:col-span-8 xl:p-6">
+        <Card className="p-4 sm:p-5 lg:p-3.5 xl:col-span-8 xl:p-4">
           <div className="flex items-start justify-between gap-3 lg:gap-2 xl:gap-3">
             <div>
-              <h2 className="font-serif text-[21px] leading-tight font-semibold text-brand-dark lg:text-[18px] xl:text-[21px]">
+              <h2 className="text-[15px] leading-tight font-semibold text-admin-ink lg:text-[13.5px] xl:text-[15px]">
                 Recent referrals
               </h2>
-              <p className="mt-1 text-[12px] text-brand-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
+              <p className="mt-1 text-[12px] text-admin-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
                 Latest enquiries across all services
               </p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate("referrals")}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#f6f2e9] px-3 py-1.5 text-[11.5px] font-semibold text-brand-dark transition-colors hover:bg-[#efe9dc] lg:px-2.5 lg:py-1 lg:text-[10.5px] xl:px-3 xl:py-1.5 xl:text-[11.5px]"
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-[6px] border border-admin-border bg-white px-2 text-[11px] font-medium text-admin-secondary transition-colors hover:bg-admin-subtle lg:h-6.5 lg:px-1.5 lg:text-[10px] xl:h-7 xl:px-2 xl:text-[11px]"
             >
               View all
               <Icon
                 name="arrowRight"
-                className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
+                className="h-3 w-3 lg:h-2.5 lg:w-2.5 xl:h-3 xl:w-3"
               />
             </button>
           </div>
 
-          <div className="mt-5 hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_auto] gap-4 px-3 pb-2 text-[10px] font-semibold tracking-[0.14em] text-brand-muted/85 uppercase sm:grid lg:mt-3 lg:gap-3 lg:px-2 lg:pb-1.5 lg:text-[9px] lg:tracking-[0.1em] xl:mt-5 xl:gap-4 xl:px-3 xl:pb-2 xl:text-[10px] xl:tracking-[0.14em]">
+          <div className="mt-4 hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_auto] gap-3 border-b border-admin-divider px-2 pb-2 text-[10px] font-semibold tracking-[0.06em] text-admin-muted uppercase sm:grid lg:mt-3 lg:gap-2.5 lg:px-1.5 lg:pb-1.5 lg:text-[9px] xl:mt-4 xl:gap-3 xl:px-2 xl:pb-2 xl:text-[10px]">
             <span>Client</span>
             <span>Service</span>
             <span className="text-right">Status</span>
           </div>
 
-          <div className="divide-y divide-[#f0ebe0] sm:mt-0">
+          <div className="divide-y divide-admin-divider">
             {recentReferrals.map((referral) => (
               <button
                 key={referral.ref}
                 type="button"
                 onClick={() => onNavigate("referrals")}
-                className="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-xl px-3 py-3 text-left transition-colors hover:bg-[#faf7f1] sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_auto] lg:gap-3 lg:px-2 lg:py-2 xl:gap-4 xl:px-3 xl:py-3"
+                className="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 py-2.5 text-left transition-colors hover:bg-admin-subtle sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_auto] lg:gap-2.5 lg:px-1.5 lg:py-2 xl:gap-3 xl:px-2 xl:py-2.5"
               >
-                <span className="flex min-w-0 items-center gap-3 lg:gap-2.5 xl:gap-3">
-                  <Avatar
-                    name={referral.client}
-                    size="md"
-                    className="lg:h-8 lg:w-8 lg:text-[10.5px] xl:h-9 xl:w-9 xl:text-[11.5px]"
-                  />
+                <span className="flex min-w-0 items-center gap-2.5 lg:gap-2 xl:gap-2.5">
+                  <Avatar name={referral.client} size="md" />
                   <span className="min-w-0">
-                    <span className="block truncate text-[13px] font-semibold text-brand-text lg:text-[11.5px] xl:text-[13px]">
+                    <span className="block truncate text-[12.5px] font-medium text-admin-ink lg:text-[11.5px] xl:text-[12.5px]">
                       {referral.client}
                     </span>
-                    <span className="mt-0.5 block truncate text-[11px] text-brand-muted lg:text-[10px] xl:text-[11px]">
+                    <span className="mt-0.5 block truncate text-[11px] text-admin-muted lg:text-[10px] xl:text-[11px]">
                       {referral.ref} · {referral.received}
                     </span>
                   </span>
                 </span>
-                <span className="hidden truncate text-[12.5px] text-brand-text/70 sm:block lg:text-[11px] xl:text-[12.5px]">
+                <span className="hidden truncate text-[12px] text-admin-muted sm:block lg:text-[11px] xl:text-[12px]">
                   {referral.service}
                 </span>
                 <ReferralStatusPill status={referral.status} />
@@ -543,39 +490,39 @@ export default function OverviewView({
           </div>
         </Card>
 
-        <Card className="flex flex-col p-5 sm:p-6 lg:p-4 xl:col-span-4 xl:p-6">
+        <Card className="flex flex-col p-4 sm:p-5 lg:p-3.5 xl:col-span-4 xl:p-4">
           <div className="flex items-start justify-between gap-3 lg:gap-2 xl:gap-3">
             <div>
-              <h2 className="font-serif text-[21px] leading-tight font-semibold text-brand-dark lg:text-[18px] xl:text-[21px]">
+              <h2 className="text-[15px] leading-tight font-semibold text-admin-ink lg:text-[13.5px] xl:text-[15px]">
                 Service demand
               </h2>
-              <p className="mt-1 text-[12px] text-brand-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
+              <p className="mt-1 text-[12px] text-admin-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
                 Active clients by service
               </p>
             </div>
-            <span className="rounded-full bg-[#f6f2e9] px-2.5 py-1 text-[10.5px] font-semibold text-brand-dark/70 lg:px-2 lg:py-0.5 lg:text-[9.5px] xl:px-2.5 xl:py-1 xl:text-[10.5px]">
+            <span className="inline-flex items-center rounded-[5px] bg-admin-elevated px-1.5 py-0.5 text-[10.5px] font-medium text-admin-secondary lg:text-[9.5px] xl:text-[10.5px]">
               128 active
             </span>
           </div>
 
-          <ul className="mt-5 space-y-3.5 lg:mt-3 lg:space-y-2.5 xl:mt-5 xl:space-y-3.5">
+          <ul className="mt-4 space-y-3 lg:mt-3 lg:space-y-2.5 xl:mt-4 xl:space-y-3">
             {SERVICES.map((service, index) => {
               const stat = SERVICE_STATS[service.slug];
               return (
                 <li key={service.slug}>
                   <div className="flex items-baseline justify-between gap-3 lg:gap-2 xl:gap-3">
-                    <span className="text-[12px] font-medium text-brand-text/80 lg:text-[11px] xl:text-[12px]">
+                    <span className="text-[11.5px] font-medium text-admin-secondary lg:text-[10.5px] xl:text-[11.5px]">
                       {stat.category}
                     </span>
-                    <span className="text-[12px] font-semibold text-brand-dark tabular-nums lg:text-[11px] xl:text-[12px]">
+                    <span className="text-[11.5px] font-semibold text-admin-ink tabular-nums lg:text-[10.5px] xl:text-[11.5px]">
                       {stat.activeClients}
                     </span>
                   </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#f1ece1] lg:mt-1 lg:h-1 xl:mt-1.5 xl:h-1.5">
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-admin-elevated lg:mt-1 lg:h-1 xl:mt-1.5 xl:h-1.5">
                     <div
                       className={cn(
                         "h-full rounded-full",
-                        index === 0 ? "bg-brand-dark" : "bg-brand-sage",
+                        index === 0 ? "bg-brand-dark" : "bg-[#9dbbae]",
                       )}
                       style={{
                         width: `${Math.round(
@@ -589,12 +536,12 @@ export default function OverviewView({
             })}
           </ul>
 
-          <div className="mt-auto flex items-start gap-2.5 border-t border-[#f0ebe0] pt-4 lg:gap-2 lg:pt-3 xl:gap-2.5 xl:pt-4">
+          <div className="mt-4 flex items-start gap-2 border-t border-admin-divider pt-3 lg:mt-3 lg:pt-2.5 xl:mt-4 xl:pt-3">
             <Icon
               name="spark"
-              className="mt-0.5 h-4 w-4 shrink-0 text-brand-gold lg:h-3.5 lg:w-3.5 xl:h-4 xl:w-4"
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-gold lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
             />
-            <p className="text-[11.5px] leading-relaxed text-brand-text/65 lg:text-[10px] xl:text-[11.5px]">
+            <p className="text-[11px] leading-relaxed text-admin-muted lg:text-[10px] xl:text-[11px]">
               Personal Care is at 92% capacity this fortnight.
             </p>
           </div>

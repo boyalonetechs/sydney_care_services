@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { DRAFTS } from "@/data/admin";
 import { BLOG_POSTS } from "@/data/blog";
-import Icon from "./icons";
+import Icon, { type IconName } from "./icons";
 import {
   Avatar,
   Card,
@@ -11,26 +11,40 @@ import {
   cn,
 } from "./AdminUi";
 
-const CONTENT_METRICS = [
+const CONTENT_METRICS: {
+  label: string;
+  value: string;
+  note: string;
+  icon: IconName;
+  tone: string;
+}[] = [
   {
     label: "Published stories",
     value: String(BLOG_POSTS.length),
     note: "Live on the public site",
+    icon: "content",
+    tone: "bg-[#eff8f6] text-brand-dark",
   },
   {
     label: "In pipeline",
     value: String(DRAFTS.length),
     note: "Drafts and scheduled",
+    icon: "note",
+    tone: "bg-[#fffaeb] text-[#b54708]",
   },
   {
     label: "Monthly readers",
     value: "4.2k",
     note: "+18% vs last month",
+    icon: "users",
+    tone: "bg-[#eef2f6] text-[#344054]",
   },
   {
     label: "Avg. read time",
     value: "3m 18s",
     note: "Across all articles",
+    icon: "clock",
+    tone: "bg-[#eef2f6] text-[#344054]",
   },
 ];
 
@@ -38,7 +52,7 @@ export default function ContentView() {
   const scheduled = DRAFTS.find((draft) => draft.status === "Scheduled");
 
   return (
-    <div className="space-y-6 lg:space-y-5 xl:space-y-6">
+    <div className="space-y-5 lg:space-y-4 xl:space-y-5">
       <ViewHeader
         eyebrow="Stories & resources"
         title="Content"
@@ -48,12 +62,12 @@ export default function ContentView() {
             href="/blog"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex w-fit items-center gap-2 rounded-full border border-[#e3dccd] bg-white px-4 py-2 text-[12px] font-semibold text-brand-dark transition-colors hover:bg-[#faf7f1] lg:gap-1.5 lg:px-3 lg:py-1.5 lg:text-[10.5px] xl:gap-2 xl:px-4 xl:py-2 xl:text-[12px]"
+            className="inline-flex w-fit items-center gap-1.5 rounded-[7px] border border-admin-border-strong bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-admin-secondary shadow-[0_1px_2px_rgba(16,24,40,0.03)] transition-colors hover:bg-admin-subtle lg:gap-1 lg:px-2 lg:py-1 lg:text-[10.5px] xl:gap-1.5 xl:px-2.5 xl:py-1.5 xl:text-[11.5px]"
           >
             Open public blog
             <Icon
               name="external"
-              className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
+              className="h-3.5 w-3.5 text-admin-muted lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
             />
           </Link>
         }
@@ -63,19 +77,28 @@ export default function ContentView() {
         {CONTENT_METRICS.map((metric) => (
           <div
             key={metric.label}
-            className="rounded-[20px] border border-[#e7e0d1] bg-white p-4 sm:p-5 lg:rounded-[16px] lg:p-3.5 xl:rounded-[20px] xl:p-5"
+            className="rounded-[10px] border border-admin-border bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] lg:rounded-[9px] lg:p-3.5 xl:rounded-[10px] xl:p-4"
           >
-            <p className="flex items-center gap-2 text-[10px] font-semibold tracking-[0.14em] text-brand-muted uppercase lg:gap-1.5 lg:text-[9px] lg:tracking-[0.1em] xl:gap-2 xl:text-[10px] xl:tracking-[0.14em]">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-[11px] font-medium text-admin-muted lg:text-[10px] xl:text-[11px]">
+                {metric.label}
+              </p>
               <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-brand-gold lg:h-1 lg:w-1 xl:h-1.5 xl:w-1.5"
-              />
-              {metric.label}
-            </p>
-            <p className="mt-3 font-serif text-[28px] leading-none font-semibold text-brand-dark tabular-nums sm:text-[32px] lg:mt-2.5 lg:text-[24px] xl:mt-3 xl:text-[32px]">
+                className={cn(
+                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] lg:h-6 lg:w-6 xl:h-7 xl:w-7",
+                  metric.tone,
+                )}
+              >
+                <Icon
+                  name={metric.icon}
+                  className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
+                />
+              </span>
+            </div>
+            <p className="mt-2.5 text-[24px] leading-none font-semibold tracking-[-0.02em] text-admin-ink tabular-nums lg:mt-2 lg:text-[21px] xl:mt-2.5 xl:text-[24px]">
               {metric.value}
             </p>
-            <p className="mt-2 text-[11px] text-brand-muted lg:mt-1.5 lg:text-[10px] xl:mt-2 xl:text-[11px]">
+            <p className="mt-2 text-[11px] text-admin-muted lg:mt-1.5 lg:text-[10px] xl:mt-2 xl:text-[11px]">
               {metric.note}
             </p>
           </div>
@@ -83,76 +106,76 @@ export default function ContentView() {
       </div>
 
       <div className="grid gap-4 lg:gap-3 xl:grid-cols-12 xl:gap-4">
-        <Card className="p-5 sm:p-6 lg:p-4 xl:col-span-8 xl:p-6">
+        <Card className="p-4 sm:p-5 lg:p-3.5 xl:col-span-8 xl:p-4">
           <div className="flex items-start justify-between gap-3 lg:gap-2 xl:gap-3">
             <div>
-              <h2 className="font-serif text-[21px] leading-tight font-semibold text-brand-dark lg:text-[18px] xl:text-[21px]">
+              <h2 className="text-[15px] leading-tight font-semibold text-admin-ink lg:text-[13.5px] xl:text-[15px]">
                 Published stories
               </h2>
-              <p className="mt-1 text-[12px] text-brand-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
+              <p className="mt-1 text-[12px] text-admin-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
                 Articles currently visible on the Sydney Care blog
               </p>
             </div>
-            <span className="rounded-full bg-[#f6f2e9] px-2.5 py-1 text-[10.5px] font-semibold text-brand-dark/70 lg:px-2 lg:py-0.5 lg:text-[9.5px] xl:px-2.5 xl:py-1 xl:text-[10.5px]">
+            <span className="inline-flex items-center rounded-[5px] bg-admin-elevated px-1.5 py-0.5 text-[10.5px] font-medium text-admin-secondary lg:text-[9.5px] xl:text-[10.5px]">
               {BLOG_POSTS.length} live
             </span>
           </div>
 
-          <div className="mt-5 space-y-3 lg:mt-4 lg:space-y-2.5 xl:mt-5 xl:space-y-3">
+          <div className="mt-4 space-y-2.5 lg:mt-3 lg:space-y-2 xl:mt-4 xl:space-y-2.5">
             {BLOG_POSTS.map((post) => (
               <article
                 key={post.slug}
-                className="group flex flex-col gap-4 rounded-[18px] border border-[#f0ebe0] bg-[#fdfcf9] p-3.5 transition-colors hover:border-brand-sage sm:flex-row sm:items-center lg:gap-3 lg:rounded-[14px] lg:p-3 xl:gap-4 xl:rounded-[18px] xl:p-3.5"
+                className="flex flex-col gap-3 rounded-[8px] border border-admin-border bg-white p-3 transition-colors hover:border-admin-border-strong sm:flex-row sm:items-center lg:gap-2.5 lg:rounded-[7px] lg:p-2.5 xl:gap-3 xl:rounded-[8px] xl:p-3"
               >
                 <img
                   src={post.image}
                   alt=""
                   width={224}
                   height={152}
-                  className="h-[132px] w-full shrink-0 rounded-[13px] object-cover sm:h-[76px] sm:w-[112px] lg:h-[64px] lg:w-[96px] lg:rounded-[10px] xl:h-[76px] xl:w-[112px] xl:rounded-[13px]"
+                  className="h-[128px] w-full shrink-0 rounded-[6px] object-cover sm:h-[68px] sm:w-[100px] lg:h-[56px] lg:w-[84px] xl:h-[68px] xl:w-[100px]"
                 />
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 lg:gap-1.5 xl:gap-2">
-                    <Pill tone="sage" dot={false}>
+                  <div className="flex flex-wrap items-center gap-1.5 lg:gap-1.5 xl:gap-2">
+                    <Pill tone="teal" dot={false}>
                       {post.category}
                     </Pill>
-                    <span className="text-[11px] text-brand-muted lg:text-[10px] xl:text-[11px]">
+                    <span className="text-[10.5px] text-admin-muted lg:text-[9.5px] xl:text-[10.5px]">
                       {post.articleDate}
                     </span>
                   </div>
-                  <h3 className="mt-2 font-serif text-[18px] leading-snug font-semibold text-brand-dark lg:mt-1.5 lg:text-[15.5px] xl:mt-2 xl:text-[18px]">
+                  <h3 className="mt-1.5 text-[13px] leading-snug font-semibold text-admin-ink lg:mt-1 lg:text-[12px] xl:mt-1.5 xl:text-[13px]">
                     {post.title}
                   </h3>
-                  <p className="mt-1 line-clamp-1 text-[11.5px] text-brand-text/60 lg:text-[10.5px] xl:text-[11.5px]">
+                  <p className="mt-0.5 line-clamp-1 text-[11.5px] text-admin-muted lg:text-[10.5px] xl:text-[11.5px]">
                     {post.subtitle}
                   </p>
-                  <div className="mt-2.5 flex items-center gap-2 lg:mt-2 lg:gap-1.5 xl:mt-2.5 xl:gap-2">
+                  <div className="mt-1.5 flex items-center gap-1.5">
                     <img
                       src={post.author.avatar}
                       alt=""
-                      width={22}
-                      height={22}
-                      className="h-[22px] w-[22px] rounded-full object-cover lg:h-5 lg:w-5 xl:h-[22px] xl:w-[22px]"
+                      width={20}
+                      height={20}
+                      className="h-5 w-5 rounded-full object-cover lg:h-4 lg:w-4 xl:h-5 xl:w-5"
                     />
-                    <span className="text-[11px] font-medium text-brand-text/70 lg:text-[10px] xl:text-[11px]">
+                    <span className="text-[10.5px] font-medium text-admin-secondary lg:text-[9.5px] xl:text-[10.5px]">
                       {post.author.name}
                     </span>
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end lg:gap-2 xl:gap-3">
-                  <Pill tone="teal">Published</Pill>
+                  <Pill tone="sage">Published</Pill>
                   <Link
                     href={`/blog/${post.slug}`}
                     target="_blank"
                     rel="noreferrer"
                     aria-label={`View article: ${post.title}`}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#e3dccd] bg-white text-brand-dark transition-colors hover:border-brand-dark hover:bg-[#f6f2e9] lg:h-8 lg:w-8 xl:h-9 xl:w-9"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-admin-border-strong bg-white text-admin-secondary transition-colors hover:border-brand-dark hover:bg-admin-subtle hover:text-brand-dark lg:h-7 lg:w-7 xl:h-8 xl:w-8"
                   >
                     <Icon
                       name="arrowUpRight"
-                      className="h-4 w-4 lg:h-3.5 lg:w-3.5 xl:h-4 xl:w-4"
+                      className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
                     />
                   </Link>
                 </div>
@@ -161,43 +184,39 @@ export default function ContentView() {
           </div>
         </Card>
 
-        <Card className="flex flex-col p-5 sm:p-6 lg:p-4 xl:col-span-4 xl:p-6">
+        <Card className="flex flex-col p-4 sm:p-5 lg:p-3.5 xl:col-span-4 xl:p-4">
           <div className="flex items-start justify-between gap-3 lg:gap-2 xl:gap-3">
             <div>
-              <h2 className="font-serif text-[21px] leading-tight font-semibold text-brand-dark lg:text-[18px] xl:text-[21px]">
+              <h2 className="text-[15px] leading-tight font-semibold text-admin-ink lg:text-[13.5px] xl:text-[15px]">
                 Editorial pipeline
               </h2>
-              <p className="mt-1 text-[12px] text-brand-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
+              <p className="mt-1 text-[12px] text-admin-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
                 Drafts being prepared for the blog
               </p>
             </div>
-            <span className="inline-flex min-w-[24px] items-center justify-center rounded-full bg-[#f5edd8] px-2 py-1 text-[11px] font-semibold text-[#786224] lg:min-w-[20px] lg:px-1.5 lg:py-0.5 lg:text-[10px] xl:min-w-[24px] xl:px-2 xl:py-1 xl:text-[11px]">
+            <span className="inline-flex min-w-[22px] shrink-0 items-center justify-center rounded-[5px] bg-[#fffaeb] px-1.5 py-0.5 text-[11px] font-semibold text-[#b54708] ring-1 ring-[#fedf89] ring-inset lg:min-w-[19px] lg:px-1 lg:text-[10px] xl:min-w-[22px] xl:px-1.5 xl:text-[11px]">
               {DRAFTS.length}
             </span>
           </div>
 
-          <ul className="mt-4 flex-1 divide-y divide-[#f0ebe0] lg:mt-3 xl:mt-4">
+          <ul className="mt-3 flex-1 divide-y divide-admin-divider lg:mt-2.5 xl:mt-3">
             {DRAFTS.map((draft) => (
               <li
                 key={draft.title}
-                className="py-4 first:pt-2 lg:py-3 lg:first:pt-1.5 xl:py-4 xl:first:pt-2"
+                className="py-3.5 first:pt-1.5 lg:py-3 lg:first:pt-1 xl:py-3.5 xl:first:pt-1.5"
               >
                 <div className="flex items-start justify-between gap-3 lg:gap-2 xl:gap-3">
-                  <p className="text-[13px] leading-snug font-semibold text-brand-text lg:text-[11.5px] xl:text-[13px]">
+                  <p className="text-[12.5px] leading-snug font-medium text-admin-ink lg:text-[11.5px] xl:text-[12.5px]">
                     {draft.title}
                   </p>
                   <DraftStatusPill status={draft.status} />
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-3 lg:mt-1.5 lg:gap-2 xl:mt-2 xl:gap-3">
-                  <p className="text-[11px] text-brand-muted lg:text-[10px] xl:text-[11px]">
+                  <p className="text-[11px] text-admin-muted lg:text-[10px] xl:text-[11px]">
                     {draft.category} · Due {draft.due}
                   </p>
                   <span title={draft.owner} className="shrink-0">
-                    <Avatar
-                      name={draft.owner}
-                      size="sm"
-                      className="h-6 w-6 text-[9px] lg:h-5 lg:w-5 lg:text-[8px] xl:h-6 xl:w-6 xl:text-[9px]"
-                    />
+                    <Avatar name={draft.owner} size="sm" />
                   </span>
                 </div>
               </li>
@@ -205,18 +224,14 @@ export default function ContentView() {
           </ul>
 
           {scheduled && (
-            <div
-              className={cn(
-                "mt-2 flex items-start gap-2.5 rounded-[14px] border border-[#efe6cf] bg-[#fbf7ec] p-3.5 lg:mt-1.5 lg:gap-2 lg:rounded-[11px] lg:p-3 xl:mt-2 xl:gap-2.5 xl:rounded-[14px] xl:p-3.5",
-              )}
-            >
+            <div className="mt-2 flex items-start gap-2.5 rounded-[8px] border border-[#fedf89] bg-[#fffaeb] p-3 lg:mt-1.5 lg:gap-2 lg:rounded-[7px] lg:p-2.5 xl:mt-2 xl:gap-2.5 xl:rounded-[8px] xl:p-3">
               <Icon
                 name="spark"
-                className="mt-0.5 h-4 w-4 shrink-0 text-brand-gold lg:h-3.5 lg:w-3.5 xl:h-4 xl:w-4"
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#b54708] lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
               />
-              <p className="text-[11.5px] leading-relaxed text-brand-text/70 lg:text-[10px] xl:text-[11.5px]">
+              <p className="text-[11px] leading-relaxed text-[#93370d] lg:text-[10px] xl:text-[11px]">
                 Next story goes live on{" "}
-                <span className="font-semibold text-brand-dark">
+                <span className="font-semibold text-[#7a2e0e]">
                   {scheduled.due}
                 </span>
                 : {"“"}

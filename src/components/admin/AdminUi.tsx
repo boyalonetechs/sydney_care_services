@@ -24,18 +24,18 @@ export function initialsOf(name: string): string {
 }
 
 const AVATAR_TONES = [
-  "bg-[#e1eee7] text-[#1f5147]",
-  "bg-[#f4ead3] text-[#7a6425]",
-  "bg-[#f2e4dd] text-[#8a4b36]",
-  "bg-[#dfe9ee] text-[#2c5768]",
-  "bg-[#e8e4f0] text-[#53466f]",
+  "bg-[#e3f0ed] text-[#164e4a]",
+  "bg-[#eef2f6] text-[#344054]",
+  "bg-[#f5edda] text-[#785a26]",
+  "bg-[#e8eff5] text-[#2c4a63]",
+  "bg-[#edeaf5] text-[#4c416d]",
 ];
 
 const AVATAR_SIZES = {
-  sm: "h-7 w-7 text-[10px] lg:h-6 lg:w-6 lg:text-[9px] xl:h-7 xl:w-7 xl:text-[10px]",
-  md: "h-9 w-9 text-[11.5px] lg:h-8 lg:w-8 lg:text-[10px] xl:h-9 xl:w-9 xl:text-[11.5px]",
-  lg: "h-11 w-11 text-[13px] lg:h-9 lg:w-9 lg:text-[11px] xl:h-11 xl:w-11 xl:text-[13px]",
-  xl: "h-14 w-14 text-[16px] lg:h-11 lg:w-11 lg:text-[13px] xl:h-14 xl:w-14 xl:text-[16px]",
+  sm: "h-6 w-6 text-[9.5px] lg:h-5 lg:w-5 lg:text-[8px] xl:h-6 xl:w-6 xl:text-[9.5px]",
+  md: "h-8 w-8 text-[10.5px] lg:h-7 lg:w-7 lg:text-[9.5px] xl:h-8 xl:w-8 xl:text-[10.5px]",
+  lg: "h-10 w-10 text-[12px] lg:h-9 lg:w-9 lg:text-[11px] xl:h-10 xl:w-10 xl:text-[12px]",
+  xl: "h-12 w-12 text-[14px] lg:h-10 lg:w-10 lg:text-[12px] xl:h-12 xl:w-12 xl:text-[14px]",
 } as const;
 
 export function Avatar({
@@ -55,7 +55,7 @@ export function Avatar({
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full font-semibold tracking-[0.02em]",
+        "inline-flex shrink-0 items-center justify-center rounded-full font-semibold tracking-[0.01em]",
         AVATAR_TONES[toneIndex],
         AVATAR_SIZES[size],
         className,
@@ -69,12 +69,12 @@ export function Avatar({
 export type PillTone = "gold" | "sage" | "teal" | "dark" | "neutral" | "rose";
 
 const PILL_TONES: Record<PillTone, string> = {
-  gold: "bg-[#f5edd8] text-[#786224]",
-  sage: "bg-[#e3efe7] text-[#1f574b]",
-  teal: "bg-[#dcebe9] text-[#164e4a]",
-  dark: "bg-brand-dark text-brand-cream",
-  neutral: "bg-[#efebe2] text-[#5b655f]",
-  rose: "bg-[#f4e4de] text-[#8a4a35]",
+  gold: "bg-[#fffaeb] text-[#b54708] ring-[#fedf89]",
+  sage: "bg-[#ecfdf3] text-[#067647] ring-[#abefc6]",
+  teal: "bg-[#eff8f6] text-[#164e4a] ring-[#c9e2dc]",
+  dark: "bg-brand-dark text-white ring-brand-dark",
+  neutral: "bg-[#f2f4f7] text-[#344054] ring-[#e4e7ec]",
+  rose: "bg-[#fef3f2] text-[#b42318] ring-[#fecdca]",
 };
 
 export function Pill({
@@ -91,7 +91,7 @@ export function Pill({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] leading-none font-semibold whitespace-nowrap lg:gap-1 lg:px-2 lg:py-[3px] lg:text-[9.5px] xl:gap-1.5 xl:px-2.5 xl:py-1 xl:text-[11px]",
+        "inline-flex items-center gap-1.5 rounded-[6px] px-2 py-[3px] text-[10.5px] leading-none font-medium whitespace-nowrap ring-1 ring-inset lg:gap-1 lg:px-1.5 lg:py-[2px] lg:text-[9.5px] xl:gap-1.5 xl:px-2 xl:py-[3px] xl:text-[10.5px]",
         PILL_TONES[tone],
         className,
       )}
@@ -99,7 +99,7 @@ export function Pill({
       {dot && (
         <span
           aria-hidden="true"
-          className="h-1.5 w-1.5 rounded-full bg-current opacity-70 lg:h-1 lg:w-1 xl:h-1.5 xl:w-1.5"
+          className="h-1.5 w-1.5 rounded-full bg-current opacity-80 lg:h-1 lg:w-1 xl:h-1.5 xl:w-1.5"
         />
       )}
       {children}
@@ -164,19 +164,15 @@ export function ViewHeader({
   aside?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between lg:gap-4 xl:gap-5">
-      <div>
-        <p className="flex items-center gap-2.5 text-[10.5px] font-semibold tracking-[0.18em] text-brand-dark/55 uppercase lg:gap-2 lg:text-[9px] lg:tracking-[0.15em] xl:gap-2.5 xl:text-[10.5px] xl:tracking-[0.18em]">
-          <span
-            aria-hidden="true"
-            className="h-px w-5 bg-brand-gold lg:w-4 xl:w-5"
-          />
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between lg:gap-3 xl:gap-4">
+      <div className="min-w-0">
+        <p className="text-[11px] font-semibold tracking-[0.08em] text-admin-muted uppercase lg:text-[10px] xl:text-[11px]">
           {eyebrow}
         </p>
-        <h1 className="mt-2.5 font-serif text-[32px] leading-[1.08] font-semibold text-brand-dark sm:text-[38px] lg:mt-2 lg:text-[29px] xl:mt-2.5 xl:text-[38px]">
+        <h1 className="mt-1.5 text-[24px] leading-tight font-semibold tracking-[-0.015em] text-admin-ink lg:mt-1 lg:text-[21px] xl:mt-1.5 xl:text-[24px]">
           {title}
         </h1>
-        <p className="mt-2 max-w-[580px] text-[14px] leading-relaxed text-brand-text/65 lg:mt-1.5 lg:text-[12.5px] xl:mt-2 xl:text-[14px]">
+        <p className="mt-1.5 max-w-[640px] text-[13px] leading-relaxed text-admin-muted lg:mt-1 lg:text-[12px] xl:mt-1.5 xl:text-[13px]">
           {description}
         </p>
       </div>
@@ -195,7 +191,7 @@ export function Card({
   return (
     <section
       className={cn(
-        "rounded-[22px] border border-[#e7e0d1] bg-white shadow-[0_1px_2px_rgba(22,78,74,0.04)] lg:rounded-[18px] xl:rounded-[22px]",
+        "rounded-[10px] border border-admin-border bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] lg:rounded-[9px] xl:rounded-[10px]",
         className,
       )}
     >

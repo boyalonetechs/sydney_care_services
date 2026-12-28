@@ -13,6 +13,17 @@
   --color-brand-gold: #b89f5d;
   --color-brand-text: #2a3632;
   --color-brand-muted: #7d8a85;
+  --color-admin-bg: #f5f6f8;
+  --color-admin-surface: #ffffff;
+  --color-admin-subtle: #f9fafb;
+  --color-admin-elevated: #f2f4f7;
+  --color-admin-border: #e4e7ec;
+  --color-admin-border-strong: #d0d5dd;
+  --color-admin-divider: #eef0f3;
+  --color-admin-ink: #101828;
+  --color-admin-secondary: #344054;
+  --color-admin-muted: #667085;
+  --color-admin-faint: #98a2b3;
   --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-playfair), ui-serif, Georgia, serif;
 }

@@ -32,10 +32,10 @@ const AVATAR_TONES = [
 ];
 
 const AVATAR_SIZES = {
-  sm: "h-7 w-7 text-[10px]",
-  md: "h-9 w-9 text-[11.5px]",
-  lg: "h-11 w-11 text-[13px]",
-  xl: "h-14 w-14 text-[16px]",
+  sm: "h-7 w-7 text-[10px] lg:h-6 lg:w-6 lg:text-[9px] xl:h-7 xl:w-7 xl:text-[10px]",
+  md: "h-9 w-9 text-[11.5px] lg:h-8 lg:w-8 lg:text-[10px] xl:h-9 xl:w-9 xl:text-[11.5px]",
+  lg: "h-11 w-11 text-[13px] lg:h-9 lg:w-9 lg:text-[11px] xl:h-11 xl:w-11 xl:text-[13px]",
+  xl: "h-14 w-14 text-[16px] lg:h-11 lg:w-11 lg:text-[13px] xl:h-14 xl:w-14 xl:text-[16px]",
 } as const;
 
 export function Avatar({
@@ -91,7 +91,7 @@ export function Pill({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] leading-none font-semibold whitespace-nowrap",
+        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] leading-none font-semibold whitespace-nowrap lg:gap-1 lg:px-2 lg:py-[3px] lg:text-[9.5px] xl:gap-1.5 xl:px-2.5 xl:py-1 xl:text-[11px]",
         PILL_TONES[tone],
         className,
       )}
@@ -99,7 +99,7 @@ export function Pill({
       {dot && (
         <span
           aria-hidden="true"
-          className="h-1.5 w-1.5 rounded-full bg-current opacity-70"
+          className="h-1.5 w-1.5 rounded-full bg-current opacity-70 lg:h-1 lg:w-1 xl:h-1.5 xl:w-1.5"
         />
       )}
       {children}
@@ -164,16 +164,19 @@ export function ViewHeader({
   aside?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+    <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between lg:gap-4 xl:gap-5">
       <div>
-        <p className="flex items-center gap-2.5 text-[10.5px] font-semibold tracking-[0.18em] text-brand-dark/55 uppercase">
-          <span aria-hidden="true" className="h-px w-5 bg-brand-gold" />
+        <p className="flex items-center gap-2.5 text-[10.5px] font-semibold tracking-[0.18em] text-brand-dark/55 uppercase lg:gap-2 lg:text-[9px] lg:tracking-[0.15em] xl:gap-2.5 xl:text-[10.5px] xl:tracking-[0.18em]">
+          <span
+            aria-hidden="true"
+            className="h-px w-5 bg-brand-gold lg:w-4 xl:w-5"
+          />
           {eyebrow}
         </p>
-        <h1 className="mt-2.5 font-serif text-[32px] leading-[1.08] font-semibold text-brand-dark sm:text-[38px]">
+        <h1 className="mt-2.5 font-serif text-[32px] leading-[1.08] font-semibold text-brand-dark sm:text-[38px] lg:mt-2 lg:text-[29px] xl:mt-2.5 xl:text-[38px]">
           {title}
         </h1>
-        <p className="mt-2 max-w-[580px] text-[14px] leading-relaxed text-brand-text/65">
+        <p className="mt-2 max-w-[580px] text-[14px] leading-relaxed text-brand-text/65 lg:mt-1.5 lg:text-[12.5px] xl:mt-2 xl:text-[14px]">
           {description}
         </p>
       </div>
@@ -192,7 +195,7 @@ export function Card({
   return (
     <section
       className={cn(
-        "rounded-[22px] border border-[#e7e0d1] bg-white shadow-[0_1px_2px_rgba(22,78,74,0.04)]",
+        "rounded-[22px] border border-[#e7e0d1] bg-white shadow-[0_1px_2px_rgba(22,78,74,0.04)] lg:rounded-[18px] xl:rounded-[22px]",
         className,
       )}
     >

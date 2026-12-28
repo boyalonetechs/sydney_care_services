@@ -136,9 +136,9 @@ export default function AdminShell() {
         onCloseMobile={() => setMobileNavOpen(false)}
       />
 
-      <div className="flex min-h-screen flex-col lg:pl-[272px]">
+      <div className="flex min-h-screen flex-col lg:pl-[232px] xl:pl-[272px]">
         <header className="sticky top-0 z-30 border-b border-[#e2dbcb] bg-brand-cream/90 backdrop-blur-md">
-          <div className="flex h-[72px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          <div className="flex h-[72px] items-center justify-between gap-3 px-4 sm:px-6 lg:h-[60px] lg:px-4 xl:h-[72px] xl:px-8">
             <div className="flex min-w-0 items-center gap-2.5">
               <button
                 type="button"
@@ -152,12 +152,12 @@ export default function AdminShell() {
               </button>
 
               <div className="hidden sm:block">
-                <p className="text-[9.5px] font-semibold tracking-[0.18em] text-brand-muted uppercase">
+                <p className="text-[9.5px] font-semibold tracking-[0.18em] text-brand-muted uppercase lg:text-[8.5px] xl:text-[9.5px]">
                   Operations hub
                 </p>
-                <p className="mt-0.5 flex items-center gap-1.5 text-[13.5px] font-semibold text-brand-dark">
+                <p className="mt-0.5 flex items-center gap-1.5 text-[13.5px] font-semibold text-brand-dark lg:text-[12px] xl:text-[13.5px]">
                   {VIEW_LABELS[view]}
-                  <span className="ml-1 hidden items-center gap-1.5 text-[10.5px] font-medium text-brand-muted lg:inline-flex">
+                  <span className="ml-1 hidden items-center gap-1.5 text-[10.5px] font-medium text-brand-muted lg:inline-flex lg:text-[9.5px] xl:text-[10.5px]">
                     <span className="h-1 w-1 rounded-full bg-brand-gold" />
                     Monday, 28 December
                   </span>
@@ -168,7 +168,7 @@ export default function AdminShell() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-2.5">
+            <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-2 xl:gap-2.5">
               <form
                 role="search"
                 onSubmit={handleSearchSubmit}
@@ -176,7 +176,7 @@ export default function AdminShell() {
               >
                 <Icon
                   name="search"
-                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-brand-muted"
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-brand-muted lg:left-2.5 lg:h-3.5 lg:w-3.5 xl:left-3 xl:h-4 xl:w-4"
                 />
                 <input
                   type="text"
@@ -184,7 +184,7 @@ export default function AdminShell() {
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Search referrals..."
                   aria-label="Search referrals"
-                  className="h-10 w-[190px] rounded-full border border-[#e3dccd] bg-white/80 pr-3 pl-9 text-[12.5px] text-brand-text placeholder:text-brand-muted focus:border-brand-dark focus:bg-white focus:outline-none lg:w-[230px]"
+                  className="h-10 w-[190px] rounded-full border border-[#e3dccd] bg-white/80 pr-3 pl-9 text-[12.5px] text-brand-text placeholder:text-brand-muted focus:border-brand-dark focus:bg-white focus:outline-none lg:h-8 lg:w-[150px] lg:pl-8 lg:text-[11px] xl:h-10 xl:w-[230px] xl:pl-9 xl:text-[12.5px]"
                 />
               </form>
 
@@ -194,11 +194,14 @@ export default function AdminShell() {
                   onClick={() => setNotificationsOpen((open) => !open)}
                   aria-label="Notifications"
                   aria-expanded={notificationsOpen}
-                  className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#e3dccd] bg-white text-brand-dark transition-colors hover:bg-[#faf7f1]"
+                  className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#e3dccd] bg-white text-brand-dark transition-colors hover:bg-[#faf7f1] lg:h-8 lg:w-8 xl:h-10 xl:w-10"
                 >
-                  <Icon name="bell" className="h-[18px] w-[18px]" />
+                  <Icon
+                    name="bell"
+                    className="h-[18px] w-[18px] lg:h-4 lg:w-4 xl:h-[18px] xl:w-[18px]"
+                  />
                   {!notificationsRead && (
-                    <span className="absolute top-2 right-2.5 h-2 w-2 rounded-full bg-brand-gold ring-2 ring-white" />
+                    <span className="absolute top-2 right-2.5 h-2 w-2 rounded-full bg-brand-gold ring-2 ring-white lg:top-1.5 lg:right-2 lg:h-1.5 lg:w-1.5 xl:top-2 xl:right-2.5 xl:h-2 xl:w-2" />
                   )}
                 </button>
 
@@ -280,9 +283,12 @@ export default function AdminShell() {
                   setNotificationsOpen(false);
                 }}
                 aria-label="New referral"
-                className="inline-flex h-10 w-10 cursor-pointer items-center justify-center gap-2 rounded-full bg-brand-dark text-[12.5px] font-semibold text-brand-cream transition-colors hover:bg-brand-darkHover sm:w-auto sm:px-4"
+                className="inline-flex h-10 w-10 cursor-pointer items-center justify-center gap-2 rounded-full bg-brand-dark text-[12.5px] font-semibold text-brand-cream transition-colors hover:bg-brand-darkHover sm:w-auto sm:px-4 lg:h-8 lg:gap-1.5 lg:px-3 lg:text-[11px] xl:h-10 xl:gap-2 xl:px-4 xl:text-[12.5px]"
               >
-                <Icon name="plus" className="h-4 w-4" />
+                <Icon
+                  name="plus"
+                  className="h-4 w-4 lg:h-3.5 lg:w-3.5 xl:h-4 xl:w-4"
+                />
                 <span className="hidden sm:inline">New referral</span>
               </button>
 
@@ -303,7 +309,7 @@ export default function AdminShell() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 pt-6 pb-16 sm:px-6 lg:px-8 lg:pt-8">
+        <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 pt-6 pb-16 sm:px-6 lg:px-4 lg:pt-5 lg:pb-12 xl:px-8 xl:pt-8 xl:pb-16">
           {view === "overview" && (
             <OverviewView
               referrals={referrals}
@@ -346,7 +352,7 @@ export default function AdminShell() {
         <div
           role="status"
           aria-live="polite"
-          className="admin-rise-in fixed right-1/2 bottom-5 z-[80] flex max-w-[calc(100vw-2rem)] translate-x-1/2 items-center gap-2.5 rounded-full bg-brand-dark px-4 py-3 text-[12.5px] font-medium text-brand-cream shadow-[0_16px_40px_rgba(11,47,44,0.3)] sm:right-6 sm:translate-x-0"
+          className="admin-rise-in fixed right-1/2 bottom-5 z-[80] flex max-w-[calc(100vw-2rem)] translate-x-1/2 items-center gap-2.5 rounded-full bg-brand-dark px-4 py-3 text-[12.5px] font-medium text-brand-cream shadow-[0_16px_40px_rgba(11,47,44,0.3)] sm:right-6 sm:translate-x-0 lg:gap-2 lg:px-3.5 lg:py-2.5 lg:text-[11.5px] xl:gap-2.5 xl:px-4 xl:py-3 xl:text-[12.5px]"
         >
           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-gold text-[#12322f]">
             <Icon name="check" className="h-3 w-3" />

@@ -18,7 +18,7 @@
 /out/
 
 # public assets
-/public/
+# /public/
 
 # production
 /build

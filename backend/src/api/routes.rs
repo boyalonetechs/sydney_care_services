@@ -16,10 +16,7 @@ pub fn build_app(state: AppState) -> Router {
     let api = Router::new()
         // Public catalog
         .route("/public/services", get(handlers::list_public_services))
-        .route(
-            "/public/services/{slug}",
-            get(handlers::get_public_service),
-        )
+        .route("/public/services/{slug}", get(handlers::get_public_service))
         .route("/public/posts", get(handlers::list_public_posts))
         .route("/public/posts/{slug}", get(handlers::get_public_post))
         // Public forms
@@ -47,13 +44,26 @@ pub fn build_app(state: AppState) -> Router {
             post(handlers::create_referral_message),
         )
         // Admin appointments
-        .route("/admin/appointments", get(handlers::list_appointments))
+        .route(
+            "/admin/appointments",
+            get(handlers::list_appointments).post(handlers::create_appointment),
+        )
+        .route(
+            "/admin/appointments/options",
+            get(handlers::get_appointment_options),
+        )
         .route(
             "/admin/appointments/{identifier}/status",
             patch(handlers::update_appointment_status),
         )
         // Admin clients (read-only)
         .route("/admin/clients", get(handlers::list_clients))
+        // Admin messages (contact + newsletter)
+        .route("/admin/messages", get(handlers::list_messages))
+        .route(
+            "/admin/messages/{identifier}/handled",
+            patch(handlers::update_message),
+        )
         // Admin services & content
         .route("/admin/services", get(handlers::list_admin_services))
         .route("/admin/content", get(handlers::get_content))
@@ -78,17 +88,8 @@ pub fn build_app(state: AppState) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
         .allow_credentials(true)
-        .allow_methods([
-            Method::GET,
-            Method::POST,
-            Method::PATCH,
-            Method::OPTIONS,
-        ])
-        .allow_headers([
-            header::CONTENT_TYPE,
-            header::ACCEPT,
-            header::AUTHORIZATION,
-        ]);
+        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::OPTIONS])
+        .allow_headers([header::CONTENT_TYPE, header::ACCEPT, header::AUTHORIZATION]);
 
     Router::new()
         .route("/health", get(handlers::health))

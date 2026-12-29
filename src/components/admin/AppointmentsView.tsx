@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { AdminAppointment, AppointmentDay } from "@/data/admin";
+import type { AppointmentOptions } from "@/lib/api";
 import Icon from "./icons";
 import {
   AppointmentStatusPill,
@@ -10,12 +11,17 @@ import {
   ViewHeader,
   cn,
 } from "./AdminUi";
+import NewAppointmentDialog, {
+  type NewAppointmentInput,
+} from "./NewAppointmentDialog";
 
 interface AppointmentsViewProps {
   appointments: AdminAppointment[];
   days: AppointmentDay[];
   weekLabel: string;
+  options: AppointmentOptions | null;
   onConfirm: (id: string) => Promise<boolean>;
+  onCreate: (input: NewAppointmentInput) => Promise<void>;
 }
 
 function rosteredHours(appointments: AdminAppointment[]) {
@@ -30,11 +36,14 @@ export default function AppointmentsView({
   appointments,
   days,
   weekLabel,
+  options,
   onConfirm,
+  onCreate,
 }: AppointmentsViewProps) {
   const [selectedDay, setSelectedDay] = useState(days[0]?.day ?? "Mon");
   const [pendingOnly, setPendingOnly] = useState(false);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const activeDayKey = days.some((entry) => entry.day === selectedDay)
     ? selectedDay
@@ -72,6 +81,11 @@ export default function AppointmentsView({
     }
   };
 
+  const handleCreate = async (input: NewAppointmentInput) => {
+    await onCreate(input);
+    setCreateOpen(false);
+  };
+
   return (
     <div className="space-y-5 lg:space-y-4 xl:space-y-5">
       <ViewHeader
@@ -79,13 +93,27 @@ export default function AppointmentsView({
         title="Appointments"
         description="Plan visits, confirm pending bookings and keep carers and clients in sync across the week."
         aside={
-          <span className="inline-flex w-fit items-center gap-1.5 rounded-[7px] border border-admin-border bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-admin-secondary shadow-[0_1px_2px_rgba(16,24,40,0.03)] lg:gap-1 lg:px-2 lg:py-1 lg:text-[10.5px] xl:gap-1.5 xl:px-2.5 xl:py-1.5 xl:text-[11.5px]">
-            <Icon
-              name="calendar"
-              className="h-3.5 w-3.5 text-admin-muted lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
-            />
-            {weekLabel}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex w-fit items-center gap-1.5 rounded-[7px] border border-admin-border bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-admin-secondary shadow-[0_1px_2px_rgba(16,24,40,0.03)] lg:gap-1 lg:px-2 lg:py-1 lg:text-[10.5px] xl:gap-1.5 xl:px-2.5 xl:py-1.5 xl:text-[11.5px]">
+              <Icon
+                name="calendar"
+                className="h-3.5 w-3.5 text-admin-muted lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
+              />
+              {weekLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              disabled={!options}
+              className="inline-flex h-[34px] cursor-pointer items-center justify-center gap-1.5 rounded-[7px] bg-brand-dark px-3 text-[11.5px] font-semibold text-white transition-colors hover:bg-brand-darkHover disabled:cursor-default disabled:opacity-50 lg:h-8 lg:gap-1 lg:px-2.5 lg:text-[10.5px] xl:h-[34px] xl:gap-1.5 xl:px-3 xl:text-[11.5px]"
+            >
+              <Icon
+                name="plus"
+                className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
+              />
+              New visit
+            </button>
+          </div>
         }
       />
 
@@ -400,11 +428,21 @@ export default function AppointmentsView({
               name="spark"
               className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-gold lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
             />
-            Confirming a visit updates the timeline and notifies the assigned
-            carer.
+            Confirming a visit updates the schedule and queues a confirmation
+            email when the client has an email on file.
           </p>
         </Card>
       </div>
+
+      {createOpen && options && (
+        <NewAppointmentDialog
+          options={options}
+          minDate={days[0]?.isoDate}
+          maxDate={days[days.length - 1]?.isoDate}
+          onClose={() => setCreateOpen(false)}
+          onSubmit={handleCreate}
+        />
+      )}
     </div>
   );
 }

@@ -1,9 +1,7 @@
-use anyhow::{anyhow, Context, Result};
-use chrono::{DateTime, Duration, NaiveDate, Utc};
-use chrono_tz::Tz;
+use anyhow::{Context, Result};
+use chrono::NaiveDate;
 use serde_json::{json, Value};
 use sydney_care_backend::config::{load_dotenv, Config};
-use sydney_care_backend::domain::{sydney_local_to_utc, week_start};
 use sydney_care_backend::infrastructure::connect_with_retry;
 use sydney_care_backend::infrastructure::password::hash_password;
 use sydney_care_backend::{init_tracing, run_migrations};
@@ -17,12 +15,7 @@ const STAFF_BASE: u128 = 0x1111_1111_1111_7111_8111_0000_0000_0000;
 const CARER_BASE: u128 = 0x2222_2222_2222_7222_8222_0000_0000_0000;
 const SERVICE_BASE: u128 = 0x3333_3333_3333_7333_8333_0000_0000_0000;
 const HELP_BASE: u128 = 0x3434_3434_3434_7434_8434_0000_0000_0000;
-const CLIENT_BASE: u128 = 0x4444_4444_4444_7444_8444_0000_0000_0000;
-const REFERRAL_BASE: u128 = 0x5555_5555_5555_7555_8555_0000_0000_0000;
-const REFERRAL_EVENT_BASE: u128 = 0x5656_5656_5656_7565_8565_0000_0000_0000;
-const APPT_BASE: u128 = 0x6666_6666_6666_7666_8666_0000_0000_0000;
 const POST_BASE: u128 = 0x7777_7777_7777_7777_8777_0000_0000_0000;
-const NOTIF_BASE: u128 = 0x8888_8888_8888_7888_8888_0000_0000_0000;
 
 const CARERS: [(&str, &str); 4] = [
     ("Ngozi Eze", "Registered Carer"),
@@ -43,10 +36,6 @@ struct ServiceSeed {
     about: &'static str,
     help_max_width: i32,
     help_items: &'static [&'static str],
-    active_clients: i32,
-    weekly_hours: i32,
-    capacity: i32,
-    trend: &'static str,
 }
 
 const SERVICES: [ServiceSeed; 6] = [
@@ -70,10 +59,6 @@ const SERVICES: [ServiceSeed; 6] = [
             "Support with maintaining personal comfort and wellbeing.",
             "Respectful assistance tailored to individual preferences and needs.",
         ],
-        active_clients: 46,
-        weekly_hours: 148,
-        capacity: 92,
-        trend: "+8%",
     },
     ServiceSeed {
         slug: "domestic-assistance",
@@ -95,10 +80,6 @@ const SERVICES: [ServiceSeed; 6] = [
             "Dusting, vacuuming and mopping floors.",
             "General household organisation.",
         ],
-        active_clients: 32,
-        weekly_hours: 96,
-        capacity: 78,
-        trend: "+4%",
     },
     ServiceSeed {
         slug: "community-participation",
@@ -120,10 +101,6 @@ const SERVICES: [ServiceSeed; 6] = [
             "Participating in hobbies and personal interests.",
             "Building meaningful social connections.",
         ],
-        active_clients: 21,
-        weekly_hours: 72,
-        capacity: 64,
-        trend: "+11%",
     },
     ServiceSeed {
         slug: "social-support",
@@ -145,10 +122,6 @@ const SERVICES: [ServiceSeed; 6] = [
             "Support with hobbies and personal interests.",
             "Accompanied visits and social outings.",
         ],
-        active_clients: 16,
-        weekly_hours: 48,
-        capacity: 58,
-        trend: "+3%",
     },
     ServiceSeed {
         slug: "respite-care",
@@ -170,10 +143,6 @@ const SERVICES: [ServiceSeed; 6] = [
             "Short-term in-home care arrangements.",
             "Flexible support during caregiver breaks or emergencies.",
         ],
-        active_clients: 8,
-        weekly_hours: 30,
-        capacity: 46,
-        trend: "-2%",
     },
     ServiceSeed {
         slug: "meal-preparation",
@@ -195,422 +164,7 @@ const SERVICES: [ServiceSeed; 6] = [
             "Safe food storage and kitchen organisation.",
             "Assistance with serving meals.",
         ],
-        active_clients: 5,
-        weekly_hours: 18,
-        capacity: 41,
-        trend: "+6%",
     },
-];
-
-const WEEKLY_HOURS: [(&str, i32, i32); 7] = [
-    ("Mon", 74, 72),
-    ("Tue", 72, 68),
-    ("Wed", 66, 64),
-    ("Thu", 64, 62),
-    ("Fri", 62, 60),
-    ("Sat", 48, 46),
-    ("Sun", 42, 40),
-];
-
-struct ClientSeed {
-    first_name: &'static str,
-    last_name: &'static str,
-    date_of_birth: &'static str,
-    email: &'static str,
-    phone: &'static str,
-    suburb: &'static str,
-    service_slug: &'static str,
-    carer_idx: usize,
-    status: &'static str,
-    joined_date: &'static str,
-    review_date: Option<&'static str>,
-}
-
-const CLIENTS: [ClientSeed; 12] = [
-    ClientSeed {
-        first_name: "Margaret",
-        last_name: "Whitfield",
-        date_of_birth: "1948-03-14",
-        email: "margaret.whitfield@example.com",
-        phone: "+61 412 555 018",
-        suburb: "Randwick",
-        service_slug: "personal-care",
-        carer_idx: 0,
-        status: "active",
-        joined_date: "2026-10-12",
-        review_date: None,
-    },
-    ClientSeed {
-        first_name: "Arthur",
-        last_name: "Delaney",
-        date_of_birth: "1952-07-22",
-        email: "arthur.delaney@example.com",
-        phone: "+61 438 555 204",
-        suburb: "Marrickville",
-        service_slug: "domestic-assistance",
-        carer_idx: 1,
-        status: "active",
-        joined_date: "2026-11-03",
-        review_date: None,
-    },
-    ClientSeed {
-        first_name: "Rosa",
-        last_name: "Napolitano",
-        date_of_birth: "1944-05-10",
-        email: "rosa.napolitano@example.com",
-        phone: "+61 401 555 672",
-        suburb: "Leichhardt",
-        service_slug: "social-support",
-        carer_idx: 2,
-        status: "active",
-        joined_date: "2026-09-08",
-        review_date: None,
-    },
-    ClientSeed {
-        first_name: "Walter",
-        last_name: "Nguyen",
-        date_of_birth: "1957-02-18",
-        email: "walter.nguyen@example.com",
-        phone: "+61 419 555 330",
-        suburb: "Hurstville",
-        service_slug: "community-participation",
-        carer_idx: 0,
-        status: "active",
-        joined_date: "2026-08-15",
-        review_date: None,
-    },
-    ClientSeed {
-        first_name: "Evelyn",
-        last_name: "Fitzgerald",
-        date_of_birth: "1941-09-05",
-        email: "evelyn.fitzgerald@example.com",
-        phone: "+61 427 555 846",
-        suburb: "Coogee",
-        service_slug: "respite-care",
-        carer_idx: 3,
-        status: "active",
-        joined_date: "2026-06-10",
-        review_date: None,
-    },
-    ClientSeed {
-        first_name: "Stan",
-        last_name: "Kowalski",
-        date_of_birth: "1955-04-30",
-        email: "stan.kowalski@example.com",
-        phone: "+61 433 555 119",
-        suburb: "Kensington",
-        service_slug: "meal-preparation",
-        carer_idx: 1,
-        status: "new",
-        joined_date: "2026-12-22",
-        review_date: None,
-    },
-    ClientSeed {
-        first_name: "Lorna",
-        last_name: "Adeyemi",
-        date_of_birth: "1946-08-12",
-        email: "lorna.adeyemi@example.com",
-        phone: "+61 448 555 902",
-        suburb: "Botany",
-        service_slug: "personal-care",
-        carer_idx: 3,
-        status: "new",
-        joined_date: "2026-12-24",
-        review_date: None,
-    },
-    ClientSeed {
-        first_name: "Desmond",
-        last_name: "O'Connell",
-        date_of_birth: "1950-11-03",
-        email: "desmond.oconnell@example.com",
-        phone: "+61 405 555 477",
-        suburb: "Kingsford",
-        service_slug: "domestic-assistance",
-        carer_idx: 2,
-        status: "active",
-        joined_date: "2026-07-07",
-        review_date: None,
-    },
-    ClientSeed {
-        first_name: "Nancy",
-        last_name: "Zhao",
-        date_of_birth: "1958-06-21",
-        email: "nancy.zhao@example.com",
-        phone: "+61 435 555 608",
-        suburb: "Rosebery",
-        service_slug: "meal-preparation",
-        carer_idx: 1,
-        status: "on_hold",
-        joined_date: "2026-04-14",
-        review_date: Some("2027-01-06"),
-    },
-    ClientSeed {
-        first_name: "Priya",
-        last_name: "Raman",
-        date_of_birth: "1953-04-09",
-        email: "priya.raman@example.com",
-        phone: "+61 416 555 285",
-        suburb: "Mascot",
-        service_slug: "community-participation",
-        carer_idx: 0,
-        status: "active",
-        joined_date: "2026-10-20",
-        review_date: None,
-    },
-    ClientSeed {
-        first_name: "Gordon",
-        last_name: "Blackwood",
-        date_of_birth: "1949-11-27",
-        email: "gordon.blackwood@example.com",
-        phone: "+61 422 555 763",
-        suburb: "Paddington",
-        service_slug: "social-support",
-        carer_idx: 2,
-        status: "active",
-        joined_date: "2026-09-15",
-        review_date: None,
-    },
-    ClientSeed {
-        first_name: "Keith",
-        last_name: "Morrison",
-        date_of_birth: "1940-02-14",
-        email: "keith.morrison@example.com",
-        phone: "+61 414 555 951",
-        suburb: "Alexandria",
-        service_slug: "respite-care",
-        carer_idx: 3,
-        status: "active",
-        joined_date: "2026-08-04",
-        review_date: None,
-    },
-];
-
-struct ReferralSeed {
-    client_name: &'static str,
-    phone: &'static str,
-    email: &'static str,
-    suburb: &'static str,
-    service_slug: &'static str,
-    referrer: &'static str,
-    days_offset: i64,
-    hour: u32,
-    minute: u32,
-    status: &'static str,
-    note: &'static str,
-}
-
-const REFERRALS: [ReferralSeed; 12] = [
-    ReferralSeed {
-        client_name: "Margaret Whitfield",
-        phone: "+61 412 555 018",
-        email: "margaret.whitfield@example.com",
-        suburb: "Randwick",
-        service_slug: "personal-care",
-        referrer: "Dr. Helen Park — Prince of Wales",
-        days_offset: 0,
-        hour: 9,
-        minute: 12,
-        status: "new",
-        note: "Requires morning personal care support and gentle mobility assistance around the home. Client prefers a female carer and has a current care plan from her GP.",
-    },
-    ReferralSeed {
-        client_name: "Arthur Delaney",
-        phone: "+61 438 555 204",
-        email: "arthur.delaney@example.com",
-        suburb: "Marrickville",
-        service_slug: "domestic-assistance",
-        referrer: "Family — son, Michael Delaney",
-        days_offset: 0,
-        hour: 8,
-        minute: 40,
-        status: "new",
-        note: "Family is requesting fortnightly domestic assistance including laundry and light cleaning. Arthur lives independently and would like consistent support on Friday mornings.",
-    },
-    ReferralSeed {
-        client_name: "Rosa Napolitano",
-        phone: "+61 401 555 672",
-        email: "rosa.napolitano@example.com",
-        suburb: "Leichhardt",
-        service_slug: "social-support",
-        referrer: "Self-referral",
-        days_offset: -1,
-        hour: 16,
-        minute: 5,
-        status: "new",
-        note: "Looking for companionship and accompanied outings twice a week. Rosa enjoys cooking, local markets and attends a weekly community group in Haberfield.",
-    },
-    ReferralSeed {
-        client_name: "Walter Nguyen",
-        phone: "+61 419 555 330",
-        email: "walter.nguyen@example.com",
-        suburb: "Hurstville",
-        service_slug: "community-participation",
-        referrer: "My Aged Care portal",
-        days_offset: -1,
-        hour: 13,
-        minute: 22,
-        status: "in_review",
-        note: "Seeking support to attend community activities and appointments. A home assessment has been proposed for early next week to confirm transport needs.",
-    },
-    ReferralSeed {
-        client_name: "Evelyn Fitzgerald",
-        phone: "+61 427 555 846",
-        email: "evelyn.fitzgerald@example.com",
-        suburb: "Coogee",
-        service_slug: "respite-care",
-        referrer: "Carer — daughter, Claire",
-        days_offset: -2,
-        hour: 11,
-        minute: 30,
-        status: "in_review",
-        note: "Daughter provides full-time care and has asked about short-term respite one day per week. Flexible start date and a preference for Wednesday or Thursday.",
-    },
-    ReferralSeed {
-        client_name: "Stan Kowalski",
-        phone: "+61 433 555 119",
-        email: "stan.kowalski@example.com",
-        suburb: "Kensington",
-        service_slug: "meal-preparation",
-        referrer: "GP — Dr. Marcus Lee",
-        days_offset: -2,
-        hour: 9,
-        minute: 50,
-        status: "scheduled",
-        note: "Low-sodium, diabetic-friendly meal preparation twice weekly. Initial visit booked with Liam Walsh to discuss dietary preferences and safe food storage.",
-    },
-    ReferralSeed {
-        client_name: "Lorna Adeyemi",
-        phone: "+61 448 555 902",
-        email: "lorna.adeyemi@example.com",
-        suburb: "Botany",
-        service_slug: "personal-care",
-        referrer: "My Aged Care portal",
-        days_offset: -5,
-        hour: 14,
-        minute: 15,
-        status: "scheduled",
-        note: "Morning showering and dressing support requested three days per week. Care plan has been approved and the first visit is confirmed with Aisha Rahman.",
-    },
-    ReferralSeed {
-        client_name: "Desmond O'Connell",
-        phone: "+61 405 555 477",
-        email: "desmond.oconnell@example.com",
-        suburb: "Kingsford",
-        service_slug: "domestic-assistance",
-        referrer: "Family — niece, Sarah",
-        days_offset: -6,
-        hour: 10,
-        minute: 5,
-        status: "scheduled",
-        note: "Weekly laundry, vacuuming and kitchen support. Desmond is hard of hearing, so please confirm visits by SMS as well as phone.",
-    },
-    ReferralSeed {
-        client_name: "Priya Raman",
-        phone: "+61 416 555 285",
-        email: "priya.raman@example.com",
-        suburb: "Mascot",
-        service_slug: "community-participation",
-        referrer: "Self-referral",
-        days_offset: -7,
-        hour: 15,
-        minute: 40,
-        status: "active",
-        note: "Supports community garden visits and a weekly library group. Client is independent with personal care and only requires transport and accompaniment.",
-    },
-    ReferralSeed {
-        client_name: "Gordon Blackwood",
-        phone: "+61 422 555 763",
-        email: "gordon.blackwood@example.com",
-        suburb: "Paddington",
-        service_slug: "social-support",
-        referrer: "GP — Dr. Amelia Ross",
-        days_offset: -9,
-        hour: 12,
-        minute: 10,
-        status: "active",
-        note: "Weekly companionship visits and a fortnightly coffee outing. Gordon enjoys crossword puzzles, cricket and talking about his time as a teacher.",
-    },
-    ReferralSeed {
-        client_name: "Nancy Zhao",
-        phone: "+61 435 555 608",
-        email: "nancy.zhao@example.com",
-        suburb: "Rosebery",
-        service_slug: "meal-preparation",
-        referrer: "Family — son, David",
-        days_offset: -10,
-        hour: 9,
-        minute: 25,
-        status: "active",
-        note: "Culturally familiar meals prepared weekly. Family is temporarily pausing visits while Nancy recovers from a hospital stay; resume date to be confirmed.",
-    },
-    ReferralSeed {
-        client_name: "Keith Morrison",
-        phone: "+61 414 555 951",
-        email: "keith.morrison@example.com",
-        suburb: "Alexandria",
-        service_slug: "respite-care",
-        referrer: "My Aged Care portal",
-        days_offset: -11,
-        hour: 16,
-        minute: 45,
-        status: "active",
-        note: "Ongoing Thursday respite visits so his wife can attend her own appointments. Care notes are reviewed monthly with the family.",
-    },
-];
-
-struct AppointmentSeed {
-    day_offset: i64,
-    hour: u32,
-    minute: u32,
-    duration_minutes: i32,
-    client_idx: usize,
-    carer_idx: usize,
-    service_slug: &'static str,
-    suburb: &'static str,
-    status: &'static str,
-    notes: Option<&'static str>,
-}
-
-const APPOINTMENTS: [AppointmentSeed; 15] = [
-    AppointmentSeed { day_offset: 0, hour: 8, minute: 30, duration_minutes: 90, client_idx: 0, carer_idx: 0, service_slug: "personal-care", suburb: "Randwick", status: "confirmed", notes: None },
-    AppointmentSeed { day_offset: 0, hour: 10, minute: 15, duration_minutes: 60, client_idx: 1, carer_idx: 1, service_slug: "domestic-assistance", suburb: "Marrickville", status: "confirmed", notes: None },
-    AppointmentSeed { day_offset: 0, hour: 12, minute: 30, duration_minutes: 120, client_idx: 2, carer_idx: 2, service_slug: "social-support", suburb: "Leichhardt", status: "pending", notes: Some("Awaiting client confirmation of first visit time.") },
-    AppointmentSeed { day_offset: 0, hour: 14, minute: 0, duration_minutes: 60, client_idx: 3, carer_idx: 0, service_slug: "community-participation", suburb: "Hurstville", status: "confirmed", notes: None },
-    AppointmentSeed { day_offset: 0, hour: 15, minute: 30, duration_minutes: 60, client_idx: 4, carer_idx: 3, service_slug: "respite-care", suburb: "Coogee", status: "confirmed", notes: None },
-    AppointmentSeed { day_offset: 1, hour: 9, minute: 0, duration_minutes: 60, client_idx: 5, carer_idx: 1, service_slug: "meal-preparation", suburb: "Kensington", status: "confirmed", notes: None },
-    AppointmentSeed { day_offset: 1, hour: 11, minute: 0, duration_minutes: 90, client_idx: 6, carer_idx: 3, service_slug: "personal-care", suburb: "Botany", status: "confirmed", notes: None },
-    AppointmentSeed { day_offset: 1, hour: 13, minute: 30, duration_minutes: 60, client_idx: 7, carer_idx: 2, service_slug: "domestic-assistance", suburb: "Kingsford", status: "pending", notes: Some("Please confirm by phone and SMS.") },
-    AppointmentSeed { day_offset: 2, hour: 8, minute: 45, duration_minutes: 60, client_idx: 9, carer_idx: 0, service_slug: "community-participation", suburb: "Mascot", status: "confirmed", notes: None },
-    AppointmentSeed { day_offset: 2, hour: 10, minute: 30, duration_minutes: 120, client_idx: 10, carer_idx: 2, service_slug: "social-support", suburb: "Paddington", status: "confirmed", notes: None },
-    AppointmentSeed { day_offset: 2, hour: 14, minute: 15, duration_minutes: 60, client_idx: 8, carer_idx: 1, service_slug: "meal-preparation", suburb: "Rosebery", status: "confirmed", notes: None },
-    AppointmentSeed { day_offset: 3, hour: 9, minute: 30, duration_minutes: 60, client_idx: 11, carer_idx: 3, service_slug: "respite-care", suburb: "Alexandria", status: "confirmed", notes: None },
-    AppointmentSeed { day_offset: 3, hour: 12, minute: 0, duration_minutes: 60, client_idx: 0, carer_idx: 0, service_slug: "personal-care", suburb: "Randwick", status: "pending", notes: Some("Second weekly visit.") },
-    AppointmentSeed { day_offset: 4, hour: 9, minute: 0, duration_minutes: 60, client_idx: 1, carer_idx: 1, service_slug: "domestic-assistance", suburb: "Marrickville", status: "confirmed", notes: None },
-    AppointmentSeed { day_offset: 4, hour: 11, minute: 30, duration_minutes: 120, client_idx: 2, carer_idx: 2, service_slug: "social-support", suburb: "Leichhardt", status: "confirmed", notes: None },
-];
-
-const DRAFTS: [(&str, &str, &str, &str, &str); 3] = [
-    (
-        "preparing-for-a-home-care-assessment",
-        "Preparing for a home care assessment",
-        "Health & Wellness",
-        "in_review",
-        "2027-01-06",
-    ),
-    (
-        "supporting-a-parent-through-respite-care",
-        "Supporting a parent through respite care",
-        "Respite",
-        "scheduled",
-        "2027-01-02",
-    ),
-    (
-        "five-questions-to-ask-before-choosing-a-provider",
-        "Five questions to ask before choosing a provider",
-        "Caregiver",
-        "draft",
-        "2027-01-12",
-    ),
 ];
 
 fn parse_date(value: &str) -> Result<NaiveDate> {
@@ -735,11 +289,6 @@ fn blog_content(slug: &str) -> Value {
     }
 }
 
-fn sydney_at(tz: Tz, date: NaiveDate, hour: u32, minute: u32) -> Result<DateTime<Utc>> {
-    sydney_local_to_utc(date, hour, minute, tz)
-        .ok_or_else(|| anyhow!("could not resolve Sydney local time {date} {hour:02}:{minute:02}"))
-}
-
 #[tokio::main]
 async fn main() -> Result<()> {
     load_dotenv();
@@ -754,11 +303,6 @@ async fn main() -> Result<()> {
 }
 
 async fn seed(pool: &sqlx::PgPool, config: &Config) -> Result<()> {
-    let tz = config.app_timezone;
-    let now = Utc::now();
-    let today = now.with_timezone(&tz).date_naive();
-    let monday = week_start(today);
-
     // ---------- Staff ----------
     let admin_id = uid(STAFF_BASE, 1);
     let password = config.seed_admin_password.clone();
@@ -807,9 +351,9 @@ async fn seed(pool: &sqlx::PgPool, config: &Config) -> Result<()> {
             r#"
             INSERT INTO services (
                 id, slug, number, category, title, description, about, icon, image,
-                image_alt, help_max_width, active_clients, weekly_hours, capacity, trend, is_active
+                image_alt, help_max_width, is_active
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, TRUE)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE)
             ON CONFLICT (id) DO UPDATE
             SET slug = EXCLUDED.slug,
                 number = EXCLUDED.number,
@@ -821,10 +365,6 @@ async fn seed(pool: &sqlx::PgPool, config: &Config) -> Result<()> {
                 image = EXCLUDED.image,
                 image_alt = EXCLUDED.image_alt,
                 help_max_width = EXCLUDED.help_max_width,
-                active_clients = EXCLUDED.active_clients,
-                weekly_hours = EXCLUDED.weekly_hours,
-                capacity = EXCLUDED.capacity,
-                trend = EXCLUDED.trend,
                 is_active = TRUE,
                 updated_at = NOW()
             "#,
@@ -840,10 +380,6 @@ async fn seed(pool: &sqlx::PgPool, config: &Config) -> Result<()> {
         .bind(service.image)
         .bind(service.image_alt)
         .bind(service.help_max_width)
-        .bind(service.active_clients)
-        .bind(service.weekly_hours)
-        .bind(service.capacity)
-        .bind(service.trend)
         .execute(pool)
         .await?;
 
@@ -858,10 +394,7 @@ async fn seed(pool: &sqlx::PgPool, config: &Config) -> Result<()> {
                     text = EXCLUDED.text
                 "#,
             )
-            .bind(uid(
-                HELP_BASE,
-                (idx as u128) * 100 + pos as u128 + 1,
-            ))
+            .bind(uid(HELP_BASE, (idx as u128) * 100 + pos as u128 + 1))
             .bind(service_id)
             .bind(pos as i32)
             .bind(*text)
@@ -870,139 +403,7 @@ async fn seed(pool: &sqlx::PgPool, config: &Config) -> Result<()> {
         }
     }
 
-    let service_id_for = |slug: &str| -> Uuid {
-        SERVICES
-            .iter()
-            .position(|service| service.slug == slug)
-            .map(|idx| uid(SERVICE_BASE, idx as u128 + 1))
-            .unwrap_or_else(|| uid(SERVICE_BASE, 1))
-    };
-
-    // ---------- Daily care hours ----------
-    for (pos, (day, planned, delivered)) in WEEKLY_HOURS.iter().enumerate() {
-        sqlx::query(
-            r#"
-            INSERT INTO daily_care_hours (day, position, planned, delivered)
-            VALUES ($1, $2, $3, $4)
-            ON CONFLICT (day) DO UPDATE
-            SET position = EXCLUDED.position, planned = EXCLUDED.planned, delivered = EXCLUDED.delivered
-            "#,
-        )
-        .bind(*day)
-        .bind(pos as i32)
-        .bind(*planned)
-        .bind(*delivered)
-        .execute(pool)
-        .await?;
-    }
-
-    // ---------- Clients ----------
-    for (idx, client) in CLIENTS.iter().enumerate() {
-        let joined_at = sydney_at(tz, parse_date(client.joined_date)?, 9, 0)?;
-        let review_date = client.review_date.map(parse_date).transpose()?;
-        sqlx::query(
-            r#"
-            INSERT INTO clients (
-                id, first_name, last_name, date_of_birth, email, phone, suburb,
-                service_id, carer_id, status, joined_at, review_date
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-            ON CONFLICT (id) DO NOTHING
-            "#,
-        )
-        .bind(uid(CLIENT_BASE, idx as u128 + 1))
-        .bind(client.first_name)
-        .bind(client.last_name)
-        .bind(parse_date(client.date_of_birth)?)
-        .bind(client.email)
-        .bind(client.phone)
-        .bind(client.suburb)
-        .bind(service_id_for(client.service_slug))
-        .bind(uid(CARER_BASE, client.carer_idx as u128 + 1))
-        .bind(client.status)
-        .bind(joined_at)
-        .bind(review_date)
-        .execute(pool)
-        .await?;
-    }
-
-    // ---------- Referrals + initial events ----------
-    for (idx, referral) in REFERRALS.iter().enumerate() {
-        let referral_id = uid(REFERRAL_BASE, idx as u128 + 1);
-        let reference = format!("REF-{}", 2041 - idx as i32);
-        let received_date = today + Duration::days(referral.days_offset);
-        let received_at = sydney_at(tz, received_date, referral.hour, referral.minute)?;
-        let service_id = service_id_for(referral.service_slug);
-
-        sqlx::query(
-            r#"
-            INSERT INTO referrals (
-                id, ref, client_name, phone, contact_email, suburb, service_id,
-                referrer, received_at, status, note
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-            ON CONFLICT (id) DO NOTHING
-            "#,
-        )
-        .bind(referral_id)
-        .bind(&reference)
-        .bind(referral.client_name)
-        .bind(referral.phone)
-        .bind(referral.email)
-        .bind(referral.suburb)
-        .bind(service_id)
-        .bind(referral.referrer)
-        .bind(received_at)
-        .bind(referral.status)
-        .bind(referral.note)
-        .execute(pool)
-        .await?;
-
-        sqlx::query(
-            r#"
-            INSERT INTO referral_events (
-                id, referral_id, event_type, from_status, to_status, metadata, created_at
-            )
-            VALUES ($1, $2, 'created', NULL, 'new', $3, $4)
-            ON CONFLICT (id) DO NOTHING
-            "#,
-        )
-        .bind(uid(REFERRAL_EVENT_BASE, idx as u128 + 1))
-        .bind(referral_id)
-        .bind(json!({ "source": "seed" }))
-        .bind(received_at)
-        .execute(pool)
-        .await?;
-    }
-
-    // ---------- Appointments (current week, Sydney) ----------
-    for (idx, appointment) in APPOINTMENTS.iter().enumerate() {
-        let date = monday + Duration::days(appointment.day_offset);
-        let starts_at = sydney_at(tz, date, appointment.hour, appointment.minute)?;
-        sqlx::query(
-            r#"
-            INSERT INTO appointments (
-                id, client_id, carer_id, service_id, starts_at, duration_minutes,
-                suburb, status, notes
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            ON CONFLICT (id) DO NOTHING
-            "#,
-        )
-        .bind(uid(APPT_BASE, idx as u128 + 1))
-        .bind(uid(CLIENT_BASE, appointment.client_idx as u128 + 1))
-        .bind(uid(CARER_BASE, appointment.carer_idx as u128 + 1))
-        .bind(service_id_for(appointment.service_slug))
-        .bind(starts_at)
-        .bind(appointment.duration_minutes)
-        .bind(appointment.suburb)
-        .bind(appointment.status)
-        .bind(appointment.notes)
-        .execute(pool)
-        .await?;
-    }
-
-    // ---------- Blog posts (published) ----------
+    // ---------- Blog posts (published catalog content) ----------
     struct PublishedSeed {
         slug: &'static str,
         title: &'static str,
@@ -1081,90 +482,6 @@ async fn seed(pool: &sqlx::PgPool, config: &Config) -> Result<()> {
         .bind(parse_date(post.published)?)
         .bind(parse_date(post.article)?)
         .bind(content)
-        .execute(pool)
-        .await?;
-    }
-
-    // ---------- Drafts / pipeline ----------
-    for (idx, (slug, title, category, status, due)) in DRAFTS.iter().enumerate() {
-        sqlx::query(
-            r#"
-            INSERT INTO blog_posts (
-                id, slug, title, subtitle, category, image, alt, author_name, author_avatar,
-                content, status, owner_name, due_date
-            )
-            VALUES ($1, $2, $3, '', $4, '', '', 'Sydney Care Services', '', '[]'::jsonb, $5, $6, $7)
-            ON CONFLICT (id) DO UPDATE
-            SET slug = EXCLUDED.slug,
-                title = EXCLUDED.title,
-                category = EXCLUDED.category,
-                status = EXCLUDED.status,
-                owner_name = EXCLUDED.owner_name,
-                due_date = EXCLUDED.due_date,
-                updated_at = NOW()
-            "#,
-        )
-        .bind(uid(POST_BASE, 101 + idx as u128))
-        .bind(*slug)
-        .bind(*title)
-        .bind(*category)
-        .bind(*status)
-        .bind(if *status == "draft" {
-            "Stephen Onyekwere"
-        } else {
-            "Amara Okafor"
-        })
-        .bind(parse_date(due)?)
-        .execute(pool)
-        .await?;
-    }
-
-    // ---------- Notifications ----------
-    let seed_notifications: [(&str, &str, &str, &str, i64, Uuid); 3] = [
-        (
-            "referral",
-            "New referral received",
-            "Margaret Whitfield · Personal Care Assistance",
-            "referral",
-            10,
-            uid(REFERRAL_BASE, 1),
-        ),
-        (
-            "appointment",
-            "Visit needs confirmation",
-            "Rosa Napolitano · 12:30 pm",
-            "appointment",
-            60,
-            uid(APPT_BASE, 3),
-        ),
-        (
-            "client",
-            "Care plan review due",
-            "Nancy Zhao · review scheduled 6 Jan",
-            "client",
-            180,
-            uid(CLIENT_BASE, 9),
-        ),
-    ];
-
-    for (idx, (kind, title, body, related_type, minutes_ago, related_id)) in
-        seed_notifications.iter().enumerate()
-    {
-        let created_at = now - Duration::minutes(*minutes_ago);
-        sqlx::query(
-            r#"
-            INSERT INTO notifications (id, type, title, body, related_type, related_id, created_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            ON CONFLICT (id) DO NOTHING
-            "#,
-        )
-        .bind(uid(NOTIF_BASE, idx as u128 + 1))
-        .bind(*kind)
-        .bind(*title)
-        .bind(*body)
-        .bind(*related_type)
-        .bind(*related_id)
-        .bind(created_at)
         .execute(pool)
         .await?;
     }

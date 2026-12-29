@@ -15,31 +15,39 @@ import {
 import {
   ApiError,
   confirmAppointment as confirmAppointmentRequest,
+  createAppointment as createAppointmentRequest,
   createReferral,
   errorMessage,
   getAdminServices,
+  getAppointmentOptions,
   getContent,
   getDashboard,
   listAppointments,
   listClients,
+  listMessages,
   listNotifications,
   listReferrals,
   logoutRequest,
   markAllNotificationsRead,
+  markMessageHandled,
   markNotificationRead,
   sendReferralMessage,
   updateReferralStatus,
   type AdminContentResult,
   type AdminServicesResult,
+  type AppointmentOptions,
   type AuthUser,
   type ClientListResult,
   type DashboardData,
+  type MessageListResult,
 } from "@/lib/api";
 import AdminSidebar from "./AdminSidebar";
 import AppointmentsView from "./AppointmentsView";
 import ClientsView from "./ClientsView";
 import ContentView from "./ContentView";
 import Icon, { type IconName } from "./icons";
+import MessagesView from "./MessagesView";
+import type { NewAppointmentInput } from "./NewAppointmentDialog";
 import NewReferralDialog, { type NewReferralInput } from "./NewReferralDialog";
 import OverviewView from "./OverviewView";
 import ReferralsView from "./ReferralsView";
@@ -125,6 +133,11 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
   );
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [messagesResult, setMessagesResult] = useState<MessageListResult | null>(
+    null,
+  );
+  const [appointmentOptions, setAppointmentOptions] =
+    useState<AppointmentOptions | null>(null);
   const [query, setQuery] = useState("");
   const [referralFilter, setReferralFilter] =
     useState<ReferralFilter>("All");
@@ -144,6 +157,8 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
       getAdminServices(),
       getContent(),
       listNotifications(),
+      listMessages(),
+      getAppointmentOptions(),
     ])
       .then(
         ([
@@ -154,6 +169,8 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
           servicesData,
           contentData,
           notificationsData,
+          messagesData,
+          appointmentOptionsData,
         ]) => {
           if (cancelled) return;
           setDashboard(dashboardData);
@@ -166,6 +183,8 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
           setContentResult(contentData);
           setNotifications(notificationsData.notifications);
           setUnreadCount(notificationsData.unreadCount);
+          setMessagesResult(messagesData);
+          setAppointmentOptions(appointmentOptionsData);
         },
       )
       .catch((error: unknown) => {
@@ -204,6 +223,10 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
 
   const showToast = useCallback((message: string, tone: Toast["tone"]) => {
     setToast({ message, tone });
+  }, []);
+
+  const refreshData = useCallback(() => {
+    setReloadToken((value) => value + 1);
   }, []);
 
   const handleUnauthorizedOrMessage = useCallback(
@@ -263,8 +286,9 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
             }
           : previous,
       );
+      refreshData();
       showToast(
-        `${ref} moved to ${status}${result.emailQueued ? " · status email queued" : ""}`,
+        `${ref} moved to ${status}${status === "Active" ? " · client record linked" : ""}${result.emailQueued ? " · status email queued" : ""}`,
         "success",
       );
       return true;
@@ -331,6 +355,7 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
       setView("referrals");
       setMobileNavOpen(false);
       setNotificationsOpen(false);
+      refreshData();
       showToast(
         `Referral ${created.ref} added for ${input.client}${result.emailQueued ? " · acknowledgement email queued" : ""}`,
         "success",
@@ -365,8 +390,66 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
             }
           : previous,
       );
+      refreshData();
       showToast(
         `Visit confirmed for ${result.appointment.client}${result.emailQueued ? " · confirmation email queued" : ""}`,
+        "success",
+      );
+      return true;
+    } catch (error) {
+      const message = handleUnauthorizedOrMessage(error);
+      if (message) showToast(message, "error");
+      return false;
+    }
+  };
+
+  const handleCreateAppointment = async (
+    input: NewAppointmentInput,
+  ): Promise<void> => {
+    try {
+      const result = await createAppointmentRequest({
+        clientId: input.clientId,
+        carerId: input.carerId || undefined,
+        serviceId: input.serviceId || undefined,
+        date: input.date,
+        time: input.time,
+        durationMinutes: input.durationMinutes,
+        notes: input.notes || undefined,
+        status: input.status,
+      });
+      refreshData();
+      showToast(
+        `Visit scheduled for ${result.appointment.client} · ${result.appointment.dateLabel}, ${result.appointment.time}${result.emailQueued ? " · confirmation email queued" : ""}`,
+        "success",
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/admin/login");
+        router.refresh();
+        return;
+      }
+      throw error;
+    }
+  };
+
+  const handleToggleMessage = async (
+    id: string,
+    handled: boolean,
+  ): Promise<boolean> => {
+    try {
+      const result = await markMessageHandled(id, handled);
+      setMessagesResult((previous) =>
+        previous
+          ? {
+              messages: previous.messages.map((message) =>
+                message.id === id ? result.message : message,
+              ),
+              counts: result.counts,
+            }
+          : previous,
+      );
+      showToast(
+        handled ? "Message marked as handled" : "Message marked as unhandled",
         "success",
       );
       return true;
@@ -412,6 +495,14 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
     }
     const type = notification.type.toLowerCase();
     setNotificationsOpen(false);
+    if (
+      notification.relatedType === "contact_message" ||
+      type.includes("contact") ||
+      type.includes("subscribe")
+    ) {
+      handleNavigate("messages");
+      return;
+    }
     if (type.includes("referral")) handleNavigate("referrals");
     if (type.includes("appointment")) handleNavigate("appointments");
   };
@@ -446,6 +537,7 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
   const pendingCount = appointments.filter(
     (appointment) => appointment.status === "Pending",
   ).length;
+  const unhandledMessageCount = messagesResult?.counts.unhandled ?? 0;
   const todayLabel = dashboard?.todayLabel ?? formatTodayLabel();
 
   if (loadError) {
@@ -506,6 +598,7 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
         onNavigate={handleNavigate}
         newReferralCount={newReferralCount}
         pendingCount={pendingCount}
+        unhandledMessageCount={unhandledMessageCount}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
         user={initialUser}
@@ -740,7 +833,9 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
               appointments={appointments}
               days={appointmentDays}
               weekLabel={weekLabel}
+              options={appointmentOptions}
               onConfirm={handleConfirmAppointment}
+              onCreate={handleCreateAppointment}
             />
           )}
 
@@ -751,12 +846,22 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
             />
           )}
 
+          {view === "messages" && messagesResult && (
+            <MessagesView
+              messages={messagesResult.messages}
+              counts={messagesResult.counts}
+              onToggleHandled={handleToggleMessage}
+            />
+          )}
+
           {view === "services" && servicesResult && (
             <ServicesView
               services={servicesResult.services}
               activeClientsTotal={servicesResult.activeClientsTotal}
+              scheduledVisitsTotal={servicesResult.scheduledVisitsTotal}
+              scheduledMinutesTotal={servicesResult.scheduledMinutesTotal}
               totalServices={servicesResult.totalServices}
-              capacityNote={servicesResult.capacityNote}
+              weekLabel={servicesResult.weekLabel}
               onNavigate={handleNavigate}
             />
           )}

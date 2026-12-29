@@ -6,13 +6,12 @@ use crate::application::catalog;
 use crate::application::clients;
 use crate::application::content;
 use crate::application::dashboard;
+use crate::application::messages;
 use crate::application::notifications;
 use crate::application::public;
 use crate::application::referrals::{self, CreateReferralInput, ReferralSource};
 use crate::config::Config;
-use crate::domain::{
-    is_valid_email, AppointmentStatus, ClientStatus, ReferralStatus,
-};
+use crate::domain::{is_valid_email, week_start, AppointmentStatus, ClientStatus, ReferralStatus};
 use crate::error::AppError;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
@@ -159,9 +158,7 @@ pub async fn submit_public_referral(
         .map(str::to_ascii_lowercase)
         .as_deref()
     {
-        Some("appointment_request") | Some("appointment") => {
-            ReferralSource::AppointmentRequest
-        }
+        Some("appointment_request") | Some("appointment") => ReferralSource::AppointmentRequest,
         _ => ReferralSource::PublicReferral,
     };
 
@@ -306,8 +303,7 @@ pub async fn submit_subscribe(
     ApiJson(payload): ApiJson<SubscribeRequest>,
 ) -> Result<(StatusCode, Json<PublicContactResponse>), AppError> {
     enforce_public_rate_limit(&state, &headers)?;
-    let (id, email_queued) =
-        public::subscribe(&state.pool, &state.config, &payload.email).await?;
+    let (id, email_queued) = public::subscribe(&state.pool, &state.config, &payload.email).await?;
     Ok((
         StatusCode::CREATED,
         Json(PublicContactResponse {
@@ -340,7 +336,10 @@ pub async fn login(
     with_set_cookie(response, &cookie)
 }
 
-pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, AppError> {
+pub async fn logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
     if let Some(token) = cookie_value(&headers, &state.config.session_cookie_name) {
         if let Err(err) = auth::logout(&state.pool, &token).await {
             tracing::warn!(error = ?err, "logout session revoke failed");
@@ -495,6 +494,45 @@ pub async fn create_referral_message(
 
 // ---------- Admin: appointments ----------
 
+pub async fn get_appointment_options(
+    State(state): State<AppState>,
+    _auth: AuthStaff,
+) -> Result<Json<AppointmentOptionsDto>, AppError> {
+    let options = appointments::options(&state.pool).await?;
+    Ok(Json(appointment_options_dto(options)))
+}
+
+pub async fn create_appointment(
+    State(state): State<AppState>,
+    AuthStaff(user): AuthStaff,
+    ApiJson(payload): ApiJson<CreateAppointmentRequest>,
+) -> Result<(StatusCode, Json<AppointmentResponse>), AppError> {
+    let (appointment, email_queued) = appointments::create(
+        &state.pool,
+        &state.config,
+        appointments::CreateAppointmentInput {
+            client_id: payload.client_id,
+            carer_id: payload.carer_id,
+            service_id: payload.service_id,
+            date: payload.date,
+            time: payload.time,
+            duration_minutes: payload.duration_minutes,
+            notes: payload.notes,
+            status: payload.status,
+        },
+        &user,
+    )
+    .await?;
+    let tz = state.config.app_timezone;
+    Ok((
+        StatusCode::CREATED,
+        Json(AppointmentResponse {
+            appointment: appointment_dto(appointment, tz),
+            email_queued,
+        }),
+    ))
+}
+
 pub async fn list_appointments(
     State(state): State<AppState>,
     _auth: AuthStaff,
@@ -523,11 +561,7 @@ pub async fn list_appointments(
             .into_iter()
             .map(|row| appointment_dto(row, tz))
             .collect(),
-        days: result
-            .days
-            .into_iter()
-            .map(appointment_day_dto)
-            .collect(),
+        days: result.days.into_iter().map(appointment_day_dto).collect(),
         week_label: result.week_label,
     }))
 }
@@ -545,8 +579,8 @@ pub async fn update_appointment_status(
             "Only pending visits can be confirmed through this action.",
         ));
     }
-    let id = Uuid::parse_str(&identifier)
-        .map_err(|_| AppError::not_found("Appointment not found."))?;
+    let id =
+        Uuid::parse_str(&identifier).map_err(|_| AppError::not_found("Appointment not found."))?;
     let (appointment, email_queued) =
         appointments::confirm(&state.pool, &state.config, id, &user).await?;
     let tz = state.config.app_timezone;
@@ -588,38 +622,93 @@ pub async fn list_clients(
     }))
 }
 
+// ---------- Admin: messages ----------
+
+pub async fn list_messages(
+    State(state): State<AppState>,
+    _auth: AuthStaff,
+    Query(query): Query<MessageListQuery>,
+) -> Result<Json<ContactMessageListResponse>, AppError> {
+    let handled = match query
+        .handled
+        .as_deref()
+        .map(str::trim)
+        .map(str::to_ascii_lowercase)
+        .filter(|value| !value.is_empty() && value != "all")
+    {
+        None => None,
+        Some(value) if value == "handled" || value == "true" => Some(true),
+        Some(value) if value == "unhandled" || value == "false" => Some(false),
+        Some(_) => return Err(AppError::validation("Invalid handled filter.")),
+    };
+
+    let result = messages::list(&state.pool, handled, query.q.as_deref()).await?;
+    let tz = state.config.app_timezone;
+    let now = Utc::now();
+    Ok(Json(ContactMessageListResponse {
+        messages: result
+            .messages
+            .into_iter()
+            .map(|message| contact_message_dto(message, tz, now))
+            .collect(),
+        counts: result.counts.into(),
+    }))
+}
+
+pub async fn update_message(
+    State(state): State<AppState>,
+    AuthStaff(user): AuthStaff,
+    Path(identifier): Path<String>,
+    ApiJson(payload): ApiJson<UpdateMessageRequest>,
+) -> Result<Json<ContactMessageResponse>, AppError> {
+    let id = Uuid::parse_str(&identifier).map_err(|_| AppError::not_found("Message not found."))?;
+    let (message, counts) = messages::set_handled(&state.pool, id, payload.handled, &user).await?;
+    let tz = state.config.app_timezone;
+    let now = Utc::now();
+    Ok(Json(ContactMessageResponse {
+        message: contact_message_dto(message, tz, now),
+        counts: counts.into(),
+    }))
+}
+
 // ---------- Admin: services ----------
 
 pub async fn list_admin_services(
     State(state): State<AppState>,
     _auth: AuthStaff,
 ) -> Result<Json<AdminServicesResponse>, AppError> {
+    let tz = state.config.app_timezone;
     let services = catalog::list_services(&state.pool).await?;
-    let active_clients_total: i64 = services
-        .iter()
-        .map(|service| service.active_clients as i64)
-        .sum();
+    let mut stats = catalog::service_stats(&state.pool, tz).await?;
     let total_services = services.len();
-    let top = services
-        .iter()
-        .max_by_key(|service| service.capacity)
-        .map(|service| (service.category.clone(), service.capacity));
+    let monday = week_start(Utc::now().with_timezone(&tz).date_naive());
+    let week_label = format!("Week of {}", monday.format("%-d %b"));
 
-    let capacity_note = match top {
-        Some((category, capacity)) if capacity >= 90 => {
-            format!("{category} is at {capacity}% capacity this fortnight.")
-        }
-        Some((_, capacity)) => {
-            format!("All services are operating at or below {capacity}% capacity this fortnight.")
-        }
-        None => "No services are currently configured.".to_string(),
-    };
+    let mut active_clients_total = 0_i64;
+    let mut scheduled_visits_total = 0_i64;
+    let mut scheduled_minutes_total = 0_i64;
+
+    let services = services
+        .into_iter()
+        .map(|service| {
+            let service_stats = stats.remove(&service.id).unwrap_or_default();
+            active_clients_total += service_stats.active_clients;
+            scheduled_visits_total += service_stats.scheduled_visits;
+            scheduled_minutes_total += service_stats.scheduled_minutes;
+            AdminServiceDto {
+                service: service_dto(service),
+                stats: service_stats.into(),
+            }
+        })
+        .collect();
 
     Ok(Json(AdminServicesResponse {
-        services: services.into_iter().map(service_dto).collect(),
+        services,
         active_clients_total,
+        scheduled_visits_total,
+        scheduled_minutes_total,
         total_services,
-        capacity_note,
+        week_label,
     }))
 }
 
@@ -631,7 +720,7 @@ pub async fn get_content(
 ) -> Result<Json<ContentResponse>, AppError> {
     let published = catalog::list_published_posts(&state.pool).await?;
     let drafts = catalog::list_pipeline_posts(&state.pool).await?;
-    let metrics = content::metrics(published.len(), drafts.len());
+    let metrics = content::metrics(&published, drafts.len());
     Ok(Json(ContentResponse {
         published: published.into_iter().map(post_dto).collect(),
         drafts: drafts.into_iter().map(draft_dto).collect(),
@@ -670,8 +759,8 @@ pub async fn mark_notification_read(
     AuthStaff(user): AuthStaff,
     Path(identifier): Path<String>,
 ) -> Result<Json<OkResponse>, AppError> {
-    let id = Uuid::parse_str(&identifier)
-        .map_err(|_| AppError::not_found("Notification not found."))?;
+    let id =
+        Uuid::parse_str(&identifier).map_err(|_| AppError::not_found("Notification not found."))?;
     notifications::mark_read(&state.pool, user.id, id).await?;
     Ok(Json(OkResponse { ok: true }))
 }

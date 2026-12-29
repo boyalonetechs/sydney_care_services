@@ -4,6 +4,31 @@ use std::env;
 use std::str::FromStr;
 use std::sync::Arc;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmailProvider {
+    Resend,
+    Smtp,
+}
+
+impl EmailProvider {
+    pub fn parse(value: &str) -> Result<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "resend" => Ok(Self::Resend),
+            "smtp" => Ok(Self::Smtp),
+            other => Err(anyhow!(
+                "EMAIL_PROVIDER must be 'resend' or 'smtp' (got '{other}')"
+            )),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Resend => "resend",
+            Self::Smtp => "smtp",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub app_env: String,
@@ -23,10 +48,13 @@ pub struct Config {
     pub seed_admin_email: String,
     pub seed_admin_password: String,
 
+    pub email_provider: EmailProvider,
     pub email_from_name: String,
     pub email_from_address: String,
     pub email_reply_to: String,
     pub staff_notification_email: String,
+
+    pub resend_api_key: Option<String>,
 
     pub smtp_host: String,
     pub smtp_port: u16,
@@ -87,6 +115,8 @@ impl Config {
             .parse::<i64>()
             .context("SESSION_TTL_HOURS must be an integer")?;
 
+        let email_provider = EmailProvider::parse(&env_or("EMAIL_PROVIDER", "resend"))?;
+
         let smtp_port = env_or("SMTP_PORT", "1025")
             .parse::<u16>()
             .context("SMTP_PORT must be a valid port")?;
@@ -133,11 +163,14 @@ impl Config {
             seed_admin_email: env_or("SEED_ADMIN_EMAIL", "amara@sydneycare.local"),
             seed_admin_password: env_or("SEED_ADMIN_PASSWORD", "AmaraDev!2026"),
 
+            email_provider,
             email_from_name: env_or("EMAIL_FROM_NAME", "Sydney Care Services"),
             email_from_address: env_or("EMAIL_FROM_ADDRESS", "no-reply@sydneycare.local"),
             email_reply_to: env_or("EMAIL_REPLY_TO", "hello@sydneycare.local"),
             staff_notification_email: env_optional("STAFF_NOTIFICATION_EMAIL")
                 .unwrap_or_else(|| "hello@sydneycare.local".to_string()),
+
+            resend_api_key: env_optional("RESEND_API_KEY"),
 
             smtp_host: env_or("SMTP_HOST", "127.0.0.1"),
             smtp_port,

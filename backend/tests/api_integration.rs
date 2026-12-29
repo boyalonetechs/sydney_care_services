@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 use std::sync::Arc;
-use sydney_care_backend::config::Config;
+use sydney_care_backend::config::{Config, EmailProvider};
 use sydney_care_backend::domain::{sydney_local_to_utc, week_start};
 use sydney_care_backend::infrastructure::connect_with_retry;
 use sydney_care_backend::infrastructure::email::{
@@ -40,9 +40,8 @@ struct TestApp {
 }
 
 fn test_database_url() -> String {
-    std::env::var("TEST_DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://sydney:sydney@127.0.0.1:55432/sydney_care_test".to_string()
-    })
+    std::env::var("TEST_DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://sydney:sydney@127.0.0.1:55432/sydney_care_test".to_string())
 }
 
 fn test_config(database_url: String) -> Config {
@@ -60,10 +59,12 @@ fn test_config(database_url: String) -> Config {
         seed_admin_name: "Test Admin".into(),
         seed_admin_email: ADMIN_EMAIL.into(),
         seed_admin_password: ADMIN_PASSWORD.into(),
+        email_provider: EmailProvider::Resend,
         email_from_name: "Sydney Care Services".into(),
         email_from_address: "no-reply@sydneycare.local".into(),
         email_reply_to: "hello@sydneycare.local".into(),
         staff_notification_email: "hello@sydneycare.local".into(),
+        resend_api_key: None,
         smtp_host: "127.0.0.1".into(),
         smtp_port: 1025,
         smtp_username: None,
@@ -96,10 +97,12 @@ async fn reset_test_database(url: &str) {
         .connect(&admin_url)
         .await
         .expect("connect to postgres admin database");
-    sqlx::query(&format!("DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)"))
-        .execute(&admin)
-        .await
-        .expect("drop test database");
+    sqlx::query(&format!(
+        "DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)"
+    ))
+    .execute(&admin)
+    .await
+    .expect("drop test database");
     sqlx::query(&format!("CREATE DATABASE \"{db_name}\""))
         .execute(&admin)
         .await
@@ -132,12 +135,12 @@ async fn insert_fixture(pool: &PgPool) -> Fixture {
         r#"
         INSERT INTO services (
             id, slug, number, category, title, description, about, icon, image,
-            image_alt, help_max_width, active_clients, weekly_hours, capacity, trend
+            image_alt, help_max_width
         )
         VALUES (
             $1, 'personal-care', '01', 'Personal Care', 'Personal Care Assistance',
             'Respectful help with personal routines.', 'About personal care.', 'heart',
-            '/services/service_hero.jpg', 'Carer with client', 728, 46, 148, 92, '+8%'
+            '/services/service_hero.jpg', 'Carer with client', 728
         )
         "#,
     )
@@ -202,30 +205,6 @@ async fn insert_fixture(pool: &PgPool) -> Fixture {
         .bind(service_id)
         .bind(starts_at)
         .bind(status)
-        .execute(pool)
-        .await
-        .unwrap();
-    }
-
-    for (position, (day, planned, delivered)) in [
-        ("Mon", 74, 72),
-        ("Tue", 72, 68),
-        ("Wed", 66, 64),
-        ("Thu", 64, 62),
-        ("Fri", 62, 60),
-        ("Sat", 48, 46),
-        ("Sun", 42, 40),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        sqlx::query(
-            "INSERT INTO daily_care_hours (day, position, planned, delivered) VALUES ($1, $2, $3, $4)",
-        )
-        .bind(day)
-        .bind(position as i32)
-        .bind(planned)
-        .bind(delivered)
         .execute(pool)
         .await
         .unwrap();
@@ -381,7 +360,11 @@ async fn auth_login_me_logout_flow() {
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "old session must be revoked");
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "old session must be revoked"
+    );
     assert_eq!(body["error"]["code"], "unauthorized");
 }
 
@@ -418,12 +401,13 @@ async fn public_forms_queue_outbox_and_validate() {
             .await
             .unwrap();
     assert_eq!(outbox_count, 2);
-    let notification_count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE related_type = 'referral' AND related_id = $1")
-            .bind(referral_id)
-            .fetch_one(&test.pool)
-            .await
-            .unwrap();
+    let notification_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM notifications WHERE related_type = 'referral' AND related_id = $1",
+    )
+    .bind(referral_id)
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
     assert_eq!(notification_count, 1);
     let event_count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM referral_events WHERE referral_id = $1")
@@ -494,7 +478,10 @@ async fn public_forms_queue_outbox_and_validate() {
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(body["error"]["fields"]["email"], "Must be a valid email address.");
+    assert_eq!(
+        body["error"]["fields"]["email"],
+        "Must be a valid email address."
+    );
 
     let (status, body, _) = send(
         &test.app,
@@ -573,7 +560,11 @@ async fn referral_workflow_transitions_and_messages() {
         })),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED, "create referral failed: {body}");
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "create referral failed: {body}"
+    );
     assert_eq!(body["referral"]["ref"], "REF-2042");
     assert_eq!(body["referral"]["status"], "new");
     assert_eq!(body["referral"]["status_label"], "New");
@@ -630,7 +621,11 @@ async fn referral_workflow_transitions_and_messages() {
         Some(json!({ "status": "in_review" })),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "duplicate status must conflict");
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "duplicate status must conflict"
+    );
 
     let (status, body, _) = send(
         &test.app,
@@ -656,7 +651,10 @@ async fn referral_workflow_transitions_and_messages() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(detail["events"].as_array().unwrap().len(), 3);
     assert_eq!(detail["messages"].as_array().unwrap().len(), 1);
-    assert_eq!(detail["messages"][0]["body"], "Hello, we have started reviewing your referral.");
+    assert_eq!(
+        detail["messages"][0]["body"],
+        "Hello, we have started reviewing your referral."
+    );
 
     let (status, body, _) = send(
         &test.app,
@@ -666,7 +664,11 @@ async fn referral_workflow_transitions_and_messages() {
         Some(json!({ "status": "Scheduled" })),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "status label should be accepted: {body}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "status label should be accepted: {body}"
+    );
     assert_eq!(body["referral"]["status"], "scheduled");
 
     let (status, body, _) = send(
@@ -679,6 +681,49 @@ async fn referral_workflow_transitions_and_messages() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["referral"]["status_label"], "Active");
+
+    let client_row: Option<(String, String, String, String, Option<Uuid>, String)> =
+        sqlx::query_as(
+            r#"
+            SELECT first_name, last_name, status, suburb, service_id, COALESCE(email, '')
+            FROM clients
+            WHERE referral_id = $1
+            "#,
+        )
+        .bind(referral_id.parse::<Uuid>().unwrap())
+        .fetch_optional(&test.pool)
+        .await
+        .unwrap();
+    let client_row = client_row.expect("activation must create a linked client");
+    assert_eq!(client_row.0, "Admin");
+    assert_eq!(client_row.1, "Created");
+    assert_eq!(client_row.2, "active");
+    assert_eq!(client_row.3, "Newtown");
+    assert!(client_row.4.is_some());
+    assert_eq!(client_row.5, "admin.created@example.com");
+
+    let (status, detail, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/referrals/REF-2042",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let events = detail["events"].as_array().unwrap();
+    assert_eq!(events.len(), 5);
+    assert_eq!(events[4]["event_type"], "status_changed");
+    assert_eq!(events[4]["to_status"], "active");
+    assert!(events[4]["metadata"]["client_id"].is_string());
+    let referral_notifications: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM notifications WHERE related_type = 'referral' AND related_id = $1",
+    )
+    .bind(referral_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(referral_notifications, 4);
 
     let (status, _, _) = send(
         &test.app,
@@ -836,6 +881,14 @@ async fn appointment_confirmation_and_admin_reads() {
     .await
     .unwrap();
     assert_eq!(outbox_count, 1);
+    let confirm_notification_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM notifications WHERE related_type = 'appointment' AND related_id = $1",
+    )
+    .bind(test.fixture.pending_appointment_id)
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(confirm_notification_count, 1);
 
     let (status, _, _) = send(
         &test.app,
@@ -848,7 +901,11 @@ async fn appointment_confirmation_and_admin_reads() {
         Some(json!({ "status": "Confirmed" })),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "double confirmation must conflict");
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "double confirmation must conflict"
+    );
 
     let (status, body, _) = send(
         &test.app,
@@ -916,11 +973,15 @@ async fn appointment_confirmation_and_admin_reads() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["total_services"], 1);
-    assert_eq!(body["active_clients_total"], 46);
-    assert!(body["capacity_note"]
-        .as_str()
-        .unwrap()
-        .contains("92% capacity"));
+    assert_eq!(body["active_clients_total"], 1);
+    assert_eq!(body["scheduled_visits_total"], 3);
+    assert_eq!(body["scheduled_minutes_total"], 270);
+    assert!(body["week_label"].as_str().unwrap().starts_with("Week of "));
+    assert_eq!(body["services"][0]["stats"]["active_clients"], 1);
+    assert_eq!(body["services"][0]["stats"]["scheduled_visits"], 3);
+    assert_eq!(body["services"][0]["stats"]["confirmed_visits"], 2);
+    assert_eq!(body["services"][0]["stats"]["completed_visits"], 1);
+    assert_eq!(body["services"][0]["stats"]["pending_visits"], 0);
 
     let (status, body, _) = send(
         &test.app,
@@ -934,6 +995,9 @@ async fn appointment_confirmation_and_admin_reads() {
     assert_eq!(body["published"].as_array().unwrap().len(), 0);
     assert_eq!(body["drafts"].as_array().unwrap().len(), 0);
     assert_eq!(body["metrics"]["published_count"], 0);
+    assert_eq!(body["metrics"]["pipeline_count"], 0);
+    assert_eq!(body["metrics"]["published_words"], 0);
+    assert_eq!(body["metrics"]["avg_read_time"], "—");
 
     let (status, body, _) = send(
         &test.app,
@@ -944,12 +1008,13 @@ async fn appointment_confirmation_and_admin_reads() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["planned_total"], 428);
-    assert_eq!(body["delivered_total"], 412);
-    assert_eq!(body["completion_percent"], 96);
-    assert_eq!(body["active_clients"], 46);
+    assert_eq!(body["planned_total"], 4.5);
+    assert_eq!(body["delivered_total"], 1.5);
+    assert_eq!(body["completion_percent"], 33);
+    assert_eq!(body["active_clients"], 1);
     assert_eq!(body["weekly_hours"].as_array().unwrap().len(), 7);
     assert_eq!(body["service_demand"].as_array().unwrap().len(), 1);
+    assert_eq!(body["service_demand"][0]["active_clients"], 1);
     assert!(body["today_label"].is_string());
     assert!(body["week_label"].is_string());
 }
@@ -1066,6 +1131,232 @@ async fn notifications_mark_read_and_read_all() {
         "/api/v1/admin/notifications/00000000-0000-7000-8000-000000000000/read",
         Some(&cookie),
         None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn appointment_create_options_and_validation() {
+    let _guard = DB_LOCK.lock().await;
+    let test = setup().await;
+    let (cookie, _) = login(&test.app).await;
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/appointments/options",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["clients"].as_array().unwrap().len(), 1);
+    assert_eq!(body["clients"][0]["id"], test.fixture.client_id.to_string());
+    assert_eq!(body["clients"][0]["name"], "Alice Example");
+    assert_eq!(body["clients"][0]["suburb"], "Randwick");
+    assert_eq!(body["carers"].as_array().unwrap().len(), 1);
+    assert_eq!(body["services"].as_array().unwrap().len(), 1);
+
+    let tz = "Australia/Sydney".parse::<Tz>().unwrap();
+    let tomorrow = Utc::now().with_timezone(&tz).date_naive() + ChronoDuration::days(1);
+    let date = tomorrow.format("%Y-%m-%d").to_string();
+    let carer_id = body["carers"][0]["id"].as_str().unwrap().to_string();
+    let service_id = body["services"][0]["id"].as_str().unwrap().to_string();
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/appointments",
+        Some(&cookie),
+        Some(json!({
+            "client_id": test.fixture.client_id,
+            "carer_id": carer_id,
+            "service_id": service_id,
+            "date": date,
+            "time": "14:30",
+            "duration_minutes": 120,
+            "notes": "First visit",
+            "status": "confirmed"
+        })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "create appointment failed: {body}"
+    );
+    assert_eq!(body["appointment"]["client"], "Alice Example");
+    assert_eq!(body["appointment"]["carer"], "Ngozi Eze");
+    assert_eq!(body["appointment"]["service"], "Personal Care Assistance");
+    assert_eq!(body["appointment"]["duration"], "2 hr");
+    assert_eq!(body["appointment"]["status"], "confirmed");
+    assert_eq!(body["email_queued"], true);
+    let appointment_id: Uuid = body["appointment"]["id"].as_str().unwrap().parse().unwrap();
+
+    let notification_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM notifications WHERE related_type = 'appointment' AND related_id = $1",
+    )
+    .bind(appointment_id)
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(notification_count, 1);
+    let event_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM appointment_events WHERE appointment_id = $1")
+            .bind(appointment_id)
+            .fetch_one(&test.pool)
+            .await
+            .unwrap();
+    assert_eq!(event_count, 1);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        &format!("/api/v1/admin/appointments?from={date}&to={date}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["appointments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["id"] == appointment_id.to_string()));
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/appointments",
+        Some(&cookie),
+        Some(json!({ "client_id": "not-a-uuid", "date": "bad", "time": "25:00" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["client_id"].is_string());
+    assert!(body["error"]["fields"]["date"].is_string());
+    assert!(body["error"]["fields"]["time"].is_string());
+}
+
+#[tokio::test]
+async fn messages_list_filter_and_mark_handled() {
+    let _guard = DB_LOCK.lock().await;
+    let test = setup().await;
+    let (cookie, _) = login(&test.app).await;
+
+    for payload in [
+        json!({
+            "first_name": "Jane",
+            "last_name": "Doe",
+            "email": "jane@example.com",
+            "message": "Question about respite care."
+        }),
+        json!({
+            "first_name": "Bob",
+            "last_name": "Smith",
+            "email": "bob@example.com",
+            "message": "Please call me about personal care."
+        }),
+    ] {
+        let (status, body, _) = send(
+            &test.app,
+            Method::POST,
+            "/api/v1/public/contact",
+            None,
+            Some(payload),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "contact failed: {body}");
+    }
+    let (status, _, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/public/subscribe",
+        None,
+        Some(json!({ "email": "subscriber@example.com" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/messages",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["messages"].as_array().unwrap().len(), 3);
+    assert_eq!(body["counts"]["all"], 3);
+    assert_eq!(body["counts"]["unhandled"], 3);
+    assert_eq!(body["counts"]["handled"], 0);
+    let kinds: Vec<&str> = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["kind"].as_str().unwrap())
+        .collect();
+    assert!(kinds.contains(&"subscribe"));
+    assert!(kinds.contains(&"contact"));
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/messages?q=respite&handled=false",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+    let message_id = body["messages"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(body["messages"][0]["email"], "jane@example.com");
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/messages/{message_id}/handled"),
+        Some(&cookie),
+        Some(json!({ "handled": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["message"]["handled"], true);
+    assert_eq!(body["message"]["handled_by_name"], "Test Admin");
+    assert_eq!(body["counts"]["handled"], 1);
+    assert_eq!(body["counts"]["unhandled"], 2);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/messages?handled=true",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/messages/{message_id}/handled"),
+        Some(&cookie),
+        Some(json!({ "handled": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["message"]["handled"], false);
+    assert_eq!(body["counts"]["handled"], 0);
+
+    let (status, _, _) = send(
+        &test.app,
+        Method::PATCH,
+        "/api/v1/admin/messages/00000000-0000-7000-8000-000000000000/handled",
+        Some(&cookie),
+        Some(json!({ "handled": true })),
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);

@@ -13,7 +13,9 @@ pub struct ClientRecord {
     pub email: Option<String>,
     pub phone: Option<String>,
     pub suburb: String,
+    pub service_id: Option<Uuid>,
     pub service: String,
+    pub carer_id: Option<Uuid>,
     pub carer: String,
     pub status: String,
     pub joined_at: DateTime<Utc>,
@@ -32,6 +34,24 @@ pub struct ClientCounts {
 pub struct ClientListResult {
     pub clients: Vec<ClientRecord>,
     pub counts: ClientCounts,
+}
+
+pub async fn counts(pool: &PgPool) -> Result<ClientCounts, AppError> {
+    let rows: Vec<(String, i64)> =
+        sqlx::query_as("SELECT status, COUNT(*)::bigint FROM clients GROUP BY status")
+            .fetch_all(pool)
+            .await?;
+    let mut counts = ClientCounts::default();
+    for (status, count) in rows {
+        counts.all += count;
+        match status.as_str() {
+            "active" => counts.active = count,
+            "new" => counts.new = count,
+            "on_hold" => counts.on_hold = count,
+            _ => {}
+        }
+    }
+    Ok(counts)
 }
 
 pub async fn list(
@@ -53,7 +73,9 @@ pub async fn list(
                c.email,
                c.phone,
                c.suburb,
+               c.service_id,
                COALESCE(s.title, 'General support') AS service,
+               c.carer_id,
                COALESCE(k.name, 'Unassigned') AS carer,
                c.status,
                c.joined_at,
@@ -87,20 +109,7 @@ pub async fn list(
     .fetch_all(pool)
     .await?;
 
-    let rows: Vec<(String, i64)> =
-        sqlx::query_as("SELECT status, COUNT(*)::bigint FROM clients GROUP BY status")
-            .fetch_all(pool)
-            .await?;
-    let mut counts = ClientCounts::default();
-    for (status, count) in rows {
-        counts.all += count;
-        match status.as_str() {
-            "active" => counts.active = count,
-            "new" => counts.new = count,
-            "on_hold" => counts.on_hold = count,
-            _ => {}
-        }
-    }
+    let counts = counts(pool).await?;
 
     Ok(ClientListResult { clients, counts })
 }

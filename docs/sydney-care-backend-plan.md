@@ -1,5 +1,12 @@
 # Sydney Care Services — Rust Backend Plan
 
+> **Implementation note:** This document is the original architecture plan. The implemented backend
+> keeps the same layering and workflows, but uses real data throughout: seed creates only the
+> service/blog catalog, carers and staff; dashboard/service/content metrics are calculated from live
+> rows at read time; and the admin also includes a Messages inbox, notification handling and
+> appointment scheduling. See [`backend/README.md`](../backend/README.md) for the current routes,
+> configuration and behavior.
+
 ## 1. Overview
 
 This document describes the backend architecture for the Sydney Care Services Next.js site. The backend will be built in Rust and will replace the mock data and client-side mutations currently powering `/admin`, while also making the public referral and contact forms functional.

@@ -183,7 +183,14 @@ pub async fn counts(pool: &PgPool) -> Result<ReferralCounts, AppError> {
 pub async fn detail(
     pool: &PgPool,
     id: Uuid,
-) -> Result<(ReferralRecord, Vec<ReferralEventRecord>, Vec<ReferralMessageRecord>), AppError> {
+) -> Result<
+    (
+        ReferralRecord,
+        Vec<ReferralEventRecord>,
+        Vec<ReferralMessageRecord>,
+    ),
+    AppError,
+> {
     let mut conn = pool.acquire().await?;
     let referral = fetch_referral(&mut conn, id).await?;
 
@@ -264,11 +271,7 @@ pub async fn create_referral(
         }
     }
 
-    let suburb = input
-        .suburb
-        .unwrap_or_default()
-        .trim()
-        .to_string();
+    let suburb = input.suburb.unwrap_or_default().trim().to_string();
     let suburb = if suburb.is_empty() {
         "Sydney".to_string()
     } else {
@@ -281,11 +284,7 @@ pub async fn create_referral(
         );
     }
 
-    let referrer = input
-        .referrer
-        .unwrap_or_default()
-        .trim()
-        .to_string();
+    let referrer = input.referrer.unwrap_or_default().trim().to_string();
     let referrer = if referrer.is_empty() {
         match source {
             ReferralSource::AppointmentRequest => "Appointment request".to_string(),
@@ -513,6 +512,9 @@ pub async fn advance_status(
         client_name: String,
         status: String,
         contact_email: Option<String>,
+        suburb: String,
+        phone: String,
+        service_id: Option<Uuid>,
         service: Option<String>,
     }
 
@@ -522,6 +524,9 @@ pub async fn advance_status(
                r.client_name,
                r.status,
                r.contact_email,
+               r.suburb,
+               r.phone,
+               r.service_id,
                s.title AS service
         FROM referrals r
         LEFT JOIN services s ON s.id = r.service_id
@@ -534,8 +539,9 @@ pub async fn advance_status(
     .await?
     .ok_or_else(|| AppError::not_found("Referral not found."))?;
 
-    let current_status = ReferralStatus::from_db(&current.status)
-        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("unknown referral status in database")))?;
+    let current_status = ReferralStatus::from_db(&current.status).ok_or_else(|| {
+        AppError::Internal(anyhow::anyhow!("unknown referral status in database"))
+    })?;
 
     if current_status == target {
         return Err(AppError::conflict(format!(
@@ -563,12 +569,57 @@ pub async fn advance_status(
     .execute(&mut *tx)
     .await?;
 
+    let service_label = current
+        .service
+        .clone()
+        .unwrap_or_else(|| "General enquiry".to_string());
+
+    let mut event_metadata = json!({});
+    if target == ReferralStatus::Active {
+        // Activating a referral turns it into a real client record. The
+        // unique clients.referral_id column keeps this idempotent if the
+        // same transition is ever retried.
+        let mut name_parts = current.client_name.split_whitespace();
+        let first_name = name_parts.next().unwrap_or("Client").to_string();
+        let last_name = name_parts.collect::<Vec<_>>().join(" ");
+        let client_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO clients (
+                id, first_name, last_name, email, phone, suburb, service_id,
+                status, joined_at, referral_id
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', NOW(), $8)
+            ON CONFLICT (referral_id) DO UPDATE
+            SET first_name = EXCLUDED.first_name,
+                last_name = EXCLUDED.last_name,
+                email = EXCLUDED.email,
+                phone = EXCLUDED.phone,
+                suburb = EXCLUDED.suburb,
+                service_id = EXCLUDED.service_id,
+                status = 'active',
+                updated_at = NOW()
+            RETURNING id
+            "#,
+        )
+        .bind(Uuid::now_v7())
+        .bind(&first_name)
+        .bind(&last_name)
+        .bind(&current.contact_email)
+        .bind(&current.phone)
+        .bind(&current.suburb)
+        .bind(current.service_id)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        event_metadata = json!({ "client_id": client_id });
+    }
+
     sqlx::query(
         r#"
         INSERT INTO referral_events (
             id, referral_id, event_type, from_status, to_status, actor_staff_id, metadata
         )
-        VALUES ($1, $2, 'status_changed', $3, $4, $5, '{}'::jsonb)
+        VALUES ($1, $2, 'status_changed', $3, $4, $5, $6)
         "#,
     )
     .bind(Uuid::now_v7())
@@ -576,13 +627,19 @@ pub async fn advance_status(
     .bind(current_status.as_str())
     .bind(target.as_str())
     .bind(actor.id)
+    .bind(&event_metadata)
     .execute(&mut *tx)
     .await?;
 
-    let service_label = current
-        .service
-        .clone()
-        .unwrap_or_else(|| "General enquiry".to_string());
+    insert_notification(
+        &mut tx,
+        "referral",
+        &format!("Referral {} is now {}", current.reference, target.label()),
+        &format!("{} · {}", current.client_name, service_label),
+        Some("referral"),
+        Some(id),
+    )
+    .await?;
 
     let mut email_queued = false;
     if let Some(email) = current.contact_email.as_deref() {

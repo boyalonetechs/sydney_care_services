@@ -468,19 +468,24 @@ export default function ReferralsView({
               />
             </span>
             <p className="mt-3 text-[14px] font-semibold text-admin-ink lg:mt-2.5 lg:text-[13px] xl:mt-3 xl:text-[14px]">
-              No referrals match your filters
+              {referrals.length === 0
+                ? "No referrals yet"
+                : "No referrals match your filters"}
             </p>
             <p className="mt-1 max-w-[320px] text-[12px] leading-relaxed text-admin-muted lg:text-[11px] xl:text-[12px]">
-              Try a different name or service, or clear the filters to see all
-              referrals.
+              {referrals.length === 0
+                ? "New enquiries from the public site or added by the team will appear here for review."
+                : "Try a different name or service, or clear the filters to see all referrals."}
             </p>
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="mt-3.5 cursor-pointer rounded-[7px] border border-admin-border-strong bg-white px-3 py-1.5 text-[11.5px] font-semibold text-admin-secondary transition-colors hover:bg-admin-subtle lg:mt-3 lg:px-2.5 lg:py-1 lg:text-[10.5px] xl:mt-3.5 xl:px-3 xl:py-1.5 xl:text-[11.5px]"
-            >
-              Clear filters
-            </button>
+            {(normalizedQuery.length > 0 || statusFilter !== "All") && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="mt-3.5 cursor-pointer rounded-[7px] border border-admin-border-strong bg-white px-3 py-1.5 text-[11.5px] font-semibold text-admin-secondary transition-colors hover:bg-admin-subtle lg:mt-3 lg:px-2.5 lg:py-1 lg:text-[10.5px] xl:mt-3.5 xl:px-3 xl:py-1.5 xl:text-[11.5px]"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
         )}
       </Card>
@@ -614,7 +619,7 @@ export default function ReferralsView({
                   Coordinator notes
                 </h3>
                 <p className="mt-2 rounded-[8px] border border-admin-border bg-white p-3.5 text-[12px] leading-relaxed text-admin-secondary lg:mt-1.5 lg:rounded-[7px] lg:p-3 lg:text-[11px] xl:mt-2 xl:rounded-[8px] xl:p-3.5 xl:text-[12px]">
-                  {selected.note}
+                  {selected.note || "No coordinator notes recorded."}
                 </p>
               </section>
 

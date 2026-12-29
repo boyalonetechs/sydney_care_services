@@ -45,28 +45,29 @@ export default function ClientsView({ clients, counts }: ClientsViewProps) {
 
   const summaries = [
     {
-      label: "Active in view",
+      label: "Active clients",
       value: activeCount,
       note: "Receiving regular support",
       tone: "bg-[#eff8f6] text-brand-dark",
       icon: "check" as const,
     },
     {
-      label: "New this fortnight",
+      label: "New clients",
       value: newCount,
-      note: "First visits scheduled",
+      note: "Awaiting first visit",
       tone: "bg-[#fffaeb] text-[#b54708]",
       icon: "users" as const,
     },
     {
       label: "On hold",
       value: onHoldCount,
-      note: "Review before resuming",
+      note: "Paused pending review",
       tone: "bg-[#fef3f2] text-[#b42318]",
       icon: "clock" as const,
     },
   ];
 
+  const hasFilters = normalizedQuery.length > 0 || filter !== "All";
   const clearFilters = () => {
     setQuery("");
     setFilter("All");
@@ -265,24 +266,30 @@ export default function ClientsView({ clients, counts }: ClientsViewProps) {
             />
           </span>
           <p className="mt-3 text-[14px] font-semibold text-admin-ink lg:mt-2.5 lg:text-[13px] xl:mt-3 xl:text-[14px]">
-            No clients match your filters
+            {clients.length === 0
+              ? "No clients yet"
+              : "No clients match your filters"}
           </p>
           <p className="mt-1 max-w-[320px] text-[12px] leading-relaxed text-admin-muted lg:text-[11px] xl:text-[12px]">
-            Try a different name, suburb or service, or clear the filters to
-            see the full directory.
+            {clients.length === 0
+              ? "Clients appear here automatically once a referral is moved to Active."
+              : "Try a different name, suburb or service, or clear the filters to see the full directory."}
           </p>
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="mt-3.5 cursor-pointer rounded-[7px] border border-admin-border-strong bg-white px-3 py-1.5 text-[11.5px] font-semibold text-admin-secondary transition-colors hover:bg-admin-subtle lg:mt-3 lg:px-2.5 lg:py-1 lg:text-[10.5px] xl:mt-3.5 xl:px-3 xl:py-1.5 xl:text-[11.5px]"
-          >
-            Clear filters
-          </button>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="mt-3.5 cursor-pointer rounded-[7px] border border-admin-border-strong bg-white px-3 py-1.5 text-[11.5px] font-semibold text-admin-secondary transition-colors hover:bg-admin-subtle lg:mt-3 lg:px-2.5 lg:py-1 lg:text-[10.5px] xl:mt-3.5 xl:px-3 xl:py-1.5 xl:text-[11.5px]"
+            >
+              Clear filters
+            </button>
+          )}
         </Card>
       )}
 
       <p className="text-[11px] text-admin-muted lg:text-[10px] xl:text-[11px]">
-        Showing {filtered.length} of {clients.length} recent clients
+        Showing {filtered.length} of {clients.length}{" "}
+        {clients.length === 1 ? "client" : "clients"}
         {normalizedQuery ? ` for “${query.trim()}”` : ""}.
       </p>
     </div>

@@ -99,9 +99,7 @@ export default function NewReferralDialog({
         suburb: form.suburb.trim() || "Sydney",
         service: form.service,
         referrer: form.referrer.trim() || "Direct enquiry",
-        note:
-          form.note.trim() ||
-          "No coordinator notes yet. Follow up with the client to confirm care needs and preferred visit times.",
+        note: form.note.trim(),
       });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {

@@ -1,6 +1,7 @@
 import type {
   AdminAppointment,
   AdminClient,
+  AdminMessage,
   AdminNotification,
   AdminPost,
   AdminReferral,
@@ -13,8 +14,11 @@ import type {
   ContentMetrics,
   DraftItem,
   DraftStatus,
+  MessageCounts,
+  MessageKind,
   ReferralStatus,
   ReferralStatusCode,
+  ServiceStats,
 } from "@/data/admin";
 
 const API_BASE = "/api/v1";
@@ -372,13 +376,34 @@ interface ServiceDto {
   about: string;
   help_max_width: number;
   help_items: string[];
-  active_clients: number;
-  weekly_hours: number;
-  capacity: number;
-  trend: string;
+  updated_at: string;
 }
 
-function mapService(raw: ServiceDto): AdminService {
+interface ServiceStatsDto {
+  active_clients: number;
+  scheduled_visits: number;
+  scheduled_minutes: number;
+  confirmed_visits: number;
+  completed_visits: number;
+  pending_visits: number;
+}
+
+interface AdminServiceDto extends ServiceDto {
+  stats: ServiceStatsDto;
+}
+
+function mapServiceStats(raw: ServiceStatsDto): ServiceStats {
+  return {
+    activeClients: raw.active_clients,
+    scheduledVisits: raw.scheduled_visits,
+    scheduledMinutes: raw.scheduled_minutes,
+    confirmedVisits: raw.confirmed_visits,
+    completedVisits: raw.completed_visits,
+    pendingVisits: raw.pending_visits,
+  };
+}
+
+function mapService(raw: AdminServiceDto): AdminService {
   return {
     id: raw.id,
     slug: raw.slug,
@@ -392,10 +417,8 @@ function mapService(raw: ServiceDto): AdminService {
     about: raw.about,
     helpMaxWidth: raw.help_max_width,
     helpItems: raw.help_items,
-    activeClients: raw.active_clients,
-    weeklyHours: raw.weekly_hours,
-    capacity: raw.capacity,
-    trend: raw.trend,
+    updatedAt: raw.updated_at,
+    stats: mapServiceStats(raw.stats),
   };
 }
 
@@ -525,7 +548,6 @@ export interface ServiceDemand {
   slug: string;
   category: string;
   activeClients: number;
-  capacity: number;
 }
 
 export interface TeamMember {
@@ -572,7 +594,6 @@ interface DashboardDto {
     slug: string;
     category: string;
     active_clients: number;
-    capacity: number;
   }[];
   team_on_shift: { id: string; name: string; role: string }[];
 }
@@ -602,7 +623,6 @@ export async function getDashboard(): Promise<DashboardData> {
       slug: service.slug,
       category: service.category,
       activeClients: service.active_clients,
-      capacity: service.capacity,
     })),
     teamOnShift: raw.team_on_shift.map((member) => ({
       id: member.id,
@@ -839,6 +859,99 @@ export async function confirmAppointment(
   };
 }
 
+export interface AppointmentClientOption {
+  id: string;
+  name: string;
+  suburb: string;
+  serviceId: string | null;
+  service: string;
+}
+
+export interface AppointmentCarerOption {
+  id: string;
+  name: string;
+  role: string;
+}
+
+export interface AppointmentServiceOption {
+  id: string;
+  title: string;
+}
+
+export interface AppointmentOptions {
+  clients: AppointmentClientOption[];
+  carers: AppointmentCarerOption[];
+  services: AppointmentServiceOption[];
+}
+
+export async function getAppointmentOptions(): Promise<AppointmentOptions> {
+  const raw = await apiRequest<{
+    clients: {
+      id: string;
+      name: string;
+      suburb: string;
+      service_id: string | null;
+      service: string;
+    }[];
+    carers: { id: string; name: string; role: string }[];
+    services: { id: string; title: string }[];
+  }>("/admin/appointments/options");
+  return {
+    clients: raw.clients.map((client) => ({
+      id: client.id,
+      name: client.name,
+      suburb: client.suburb,
+      serviceId: client.service_id,
+      service: client.service,
+    })),
+    carers: raw.carers.map((carer) => ({
+      id: carer.id,
+      name: carer.name,
+      role: carer.role,
+    })),
+    services: raw.services.map((service) => ({
+      id: service.id,
+      title: service.title,
+    })),
+  };
+}
+
+export interface CreateAppointmentPayload {
+  clientId: string;
+  carerId?: string;
+  serviceId?: string;
+  date: string;
+  time: string;
+  durationMinutes: number;
+  notes?: string;
+  status?: AppointmentStatusCode;
+}
+
+export async function createAppointment(
+  input: CreateAppointmentPayload,
+): Promise<{ appointment: AdminAppointment; emailQueued: boolean }> {
+  const raw = await apiRequest<{
+    appointment: AppointmentDto;
+    email_queued: boolean;
+  }>("/admin/appointments", {
+    method: "POST",
+    body: JSON.stringify({
+      client_id: input.clientId,
+      carer_id: input.carerId || null,
+      service_id: input.serviceId || null,
+      date: input.date,
+      time: input.time,
+      duration_minutes: input.durationMinutes,
+      notes: input.notes || null,
+      status: input.status ?? "confirmed",
+    }),
+  });
+  return {
+    appointment: mapAppointment(raw.appointment),
+    emailQueued: raw.email_queued,
+  };
+}
+
 // ---------- Clients ----------
 
 export interface ClientListResult {
@@ -867,22 +980,28 @@ export async function listClients(): Promise<ClientListResult> {
 export interface AdminServicesResult {
   services: AdminService[];
   activeClientsTotal: number;
+  scheduledVisitsTotal: number;
+  scheduledMinutesTotal: number;
   totalServices: number;
-  capacityNote: string;
+  weekLabel: string;
 }
 
 export async function getAdminServices(): Promise<AdminServicesResult> {
   const raw = await apiRequest<{
-    services: ServiceDto[];
+    services: AdminServiceDto[];
     active_clients_total: number;
+    scheduled_visits_total: number;
+    scheduled_minutes_total: number;
     total_services: number;
-    capacity_note: string;
+    week_label: string;
   }>("/admin/services");
   return {
     services: raw.services.map(mapService),
     activeClientsTotal: raw.active_clients_total,
+    scheduledVisitsTotal: raw.scheduled_visits_total,
+    scheduledMinutesTotal: raw.scheduled_minutes_total,
     totalServices: raw.total_services,
-    capacityNote: raw.capacity_note,
+    weekLabel: raw.week_label,
   };
 }
 
@@ -899,7 +1018,7 @@ export async function getContent(): Promise<AdminContentResult> {
     metrics: {
       published_count: number;
       pipeline_count: number;
-      monthly_readers: string;
+      published_words: number;
       avg_read_time: string;
     };
   }>("/admin/content");
@@ -909,9 +1028,109 @@ export async function getContent(): Promise<AdminContentResult> {
     metrics: {
       publishedCount: raw.metrics.published_count,
       pipelineCount: raw.metrics.pipeline_count,
-      monthlyReaders: raw.metrics.monthly_readers,
+      publishedWords: raw.metrics.published_words,
       avgReadTime: raw.metrics.avg_read_time,
     },
+  };
+}
+
+// ---------- Messages ----------
+
+export interface MessageListResult {
+  messages: AdminMessage[];
+  counts: MessageCounts;
+}
+
+interface ContactMessageDto {
+  id: string;
+  kind: string;
+  name: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string | null;
+  message: string;
+  created_at: string;
+  created_label: string;
+  handled: boolean;
+  handled_at: string | null;
+  handled_label: string | null;
+  handled_by_name: string | null;
+}
+
+function mapMessageKind(kind: string): MessageKind {
+  return kind === "subscribe" ? "subscribe" : "contact";
+}
+
+function mapMessage(raw: ContactMessageDto): AdminMessage {
+  return {
+    id: raw.id,
+    kind: mapMessageKind(raw.kind),
+    name: raw.name,
+    firstName: raw.first_name,
+    lastName: raw.last_name,
+    email: raw.email,
+    phone: raw.phone,
+    message: raw.message,
+    created: raw.created_label,
+    handled: raw.handled,
+    handledLabel: raw.handled_label,
+    handledByName: raw.handled_by_name,
+  };
+}
+
+function mapMessageCounts(raw: {
+  all: number;
+  unhandled: number;
+  handled: number;
+}): MessageCounts {
+  return {
+    all: raw.all,
+    unhandled: raw.unhandled,
+    handled: raw.handled,
+  };
+}
+
+export interface ListMessagesFilter {
+  handled?: "all" | "unhandled" | "handled";
+  q?: string;
+}
+
+export async function listMessages(
+  filter: ListMessagesFilter = {},
+): Promise<MessageListResult> {
+  const params = new URLSearchParams();
+  if (filter.handled && filter.handled !== "all") {
+    params.set("handled", filter.handled);
+  }
+  if (filter.q && filter.q.trim()) {
+    params.set("q", filter.q.trim());
+  }
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  const raw = await apiRequest<{
+    messages: ContactMessageDto[];
+    counts: { all: number; unhandled: number; handled: number };
+  }>(`/admin/messages${suffix}`);
+  return {
+    messages: raw.messages.map(mapMessage),
+    counts: mapMessageCounts(raw.counts),
+  };
+}
+
+export async function markMessageHandled(
+  id: string,
+  handled: boolean,
+): Promise<{ message: AdminMessage; counts: MessageCounts }> {
+  const raw = await apiRequest<{
+    message: ContactMessageDto;
+    counts: { all: number; unhandled: number; handled: number };
+  }>(`/admin/messages/${encodeURIComponent(id)}/handled`, {
+    method: "PATCH",
+    body: JSON.stringify({ handled }),
+  });
+  return {
+    message: mapMessage(raw.message),
+    counts: mapMessageCounts(raw.counts),
   };
 }
 

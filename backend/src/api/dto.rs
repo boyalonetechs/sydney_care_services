@@ -1,9 +1,10 @@
-use crate::application::appointments::{AppointmentDay, AppointmentRecord};
+use crate::application::appointments::{AppointmentDay, AppointmentOptions, AppointmentRecord};
 use crate::application::auth::StaffUser;
-use crate::application::catalog::{CarerRecord, PostRecord, ServiceRecord};
+use crate::application::catalog::{CarerRecord, PostRecord, ServiceRecord, ServiceStats};
 use crate::application::clients::{ClientCounts, ClientRecord};
 use crate::application::content::ContentMetrics;
 use crate::application::dashboard::{DashboardData, WeeklyHours};
+use crate::application::messages::{ContactMessageRecord, MessageCounts};
 use crate::application::notifications::NotificationRecord;
 use crate::application::referrals::{
     ReferralCounts, ReferralEventRecord, ReferralMessageRecord, ReferralRecord,
@@ -112,9 +113,41 @@ pub struct AppointmentListQuery {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct CreateAppointmentRequest {
+    #[serde(default)]
+    pub client_id: String,
+    #[serde(default)]
+    pub carer_id: Option<String>,
+    #[serde(default)]
+    pub service_id: Option<String>,
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub time: String,
+    #[serde(default)]
+    pub duration_minutes: Option<i32>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ClientListQuery {
     pub status: Option<String>,
     pub q: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MessageListQuery {
+    pub handled: Option<String>,
+    pub q: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateMessageRequest {
+    #[serde(default)]
+    pub handled: bool,
 }
 
 // ---------- Auth ----------
@@ -169,10 +202,7 @@ pub struct ServiceDto {
     pub about: String,
     pub help_max_width: i32,
     pub help_items: Vec<String>,
-    pub active_clients: i32,
-    pub weekly_hours: i32,
-    pub capacity: i32,
-    pub trend: String,
+    pub updated_at: DateTime<Utc>,
 }
 
 pub fn service_dto(service: ServiceRecord) -> ServiceDto {
@@ -189,10 +219,7 @@ pub fn service_dto(service: ServiceRecord) -> ServiceDto {
         about: service.about,
         help_max_width: service.help_max_width,
         help_items: service.help_items,
-        active_clients: service.active_clients,
-        weekly_hours: service.weekly_hours,
-        capacity: service.capacity,
-        trend: service.trend,
+        updated_at: service.updated_at,
     }
 }
 
@@ -498,6 +525,55 @@ pub struct AppointmentResponse {
     pub email_queued: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct AppointmentClientOptionDto {
+    pub id: Uuid,
+    pub name: String,
+    pub suburb: String,
+    pub service_id: Option<Uuid>,
+    pub service: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AppointmentServiceOptionDto {
+    pub id: Uuid,
+    pub title: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AppointmentOptionsDto {
+    pub clients: Vec<AppointmentClientOptionDto>,
+    pub carers: Vec<CarerDto>,
+    pub services: Vec<AppointmentServiceOptionDto>,
+}
+
+pub fn appointment_options_dto(options: AppointmentOptions) -> AppointmentOptionsDto {
+    AppointmentOptionsDto {
+        clients: options
+            .clients
+            .into_iter()
+            .map(|client| AppointmentClientOptionDto {
+                id: client.id,
+                name: format!("{} {}", client.first_name, client.last_name)
+                    .trim()
+                    .to_string(),
+                suburb: client.suburb,
+                service_id: client.service_id,
+                service: client.service,
+            })
+            .collect(),
+        carers: options.carers.into_iter().map(CarerDto::from).collect(),
+        services: options
+            .services
+            .into_iter()
+            .map(|service| AppointmentServiceOptionDto {
+                id: service.id,
+                title: service.title,
+            })
+            .collect(),
+    }
+}
+
 // ---------- Clients ----------
 
 #[derive(Debug, Clone, Serialize)]
@@ -550,13 +626,12 @@ pub fn client_dto(record: ClientRecord, tz: Tz, now: DateTime<Utc>) -> ClientDto
     };
 
     let joined_local = record.joined_at.with_timezone(&tz);
-    let joined_label = if joined_local.year() == now_local.year()
-        && (now - record.joined_at).num_days() <= 31
-    {
-        format!("Joined {}", joined_local.format("%-d %b %Y"))
-    } else {
-        format!("Joined {}", joined_local.format("%b %Y"))
-    };
+    let joined_label =
+        if joined_local.year() == now_local.year() && (now - record.joined_at).num_days() <= 31 {
+            format!("Joined {}", joined_local.format("%-d %b %Y"))
+        } else {
+            format!("Joined {}", joined_local.format("%b %Y"))
+        };
 
     ClientDto {
         id: record.id,
@@ -602,14 +677,128 @@ pub struct ClientListResponse {
     pub counts: ClientCountsDto,
 }
 
+// ---------- Messages ----------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ContactMessageDto {
+    pub id: Uuid,
+    pub kind: String,
+    pub name: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub email: String,
+    pub phone: Option<String>,
+    pub message: String,
+    pub created_at: DateTime<Utc>,
+    pub created_label: String,
+    pub handled: bool,
+    pub handled_at: Option<DateTime<Utc>>,
+    pub handled_label: Option<String>,
+    pub handled_by_name: Option<String>,
+}
+
+pub fn contact_message_dto(
+    record: ContactMessageRecord,
+    tz: Tz,
+    now: DateTime<Utc>,
+) -> ContactMessageDto {
+    let name = if record.kind == "subscribe" {
+        "Newsletter subscriber".to_string()
+    } else {
+        format!("{} {}", record.first_name, record.last_name)
+            .trim()
+            .to_string()
+    };
+    let handled = record.handled_at.is_some();
+    ContactMessageDto {
+        id: record.id,
+        kind: record.kind,
+        name,
+        first_name: record.first_name,
+        last_name: record.last_name,
+        email: record.email,
+        phone: record.phone,
+        message: record.message,
+        created_at: record.created_at,
+        created_label: format_received_label(record.created_at, now, tz),
+        handled,
+        handled_at: record.handled_at,
+        handled_label: record
+            .handled_at
+            .map(|at| format_received_label(at, now, tz)),
+        handled_by_name: record.handled_by_name,
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ContactMessageCountsDto {
+    pub all: i64,
+    pub unhandled: i64,
+    pub handled: i64,
+}
+
+impl From<MessageCounts> for ContactMessageCountsDto {
+    fn from(counts: MessageCounts) -> Self {
+        Self {
+            all: counts.all,
+            unhandled: counts.unhandled,
+            handled: counts.handled,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ContactMessageListResponse {
+    pub messages: Vec<ContactMessageDto>,
+    pub counts: ContactMessageCountsDto,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ContactMessageResponse {
+    pub message: ContactMessageDto,
+    pub counts: ContactMessageCountsDto,
+}
+
 // ---------- Services / content / notifications ----------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ServiceStatsDto {
+    pub active_clients: i64,
+    pub scheduled_visits: i64,
+    pub scheduled_minutes: i64,
+    pub confirmed_visits: i64,
+    pub completed_visits: i64,
+    pub pending_visits: i64,
+}
+
+impl From<ServiceStats> for ServiceStatsDto {
+    fn from(stats: ServiceStats) -> Self {
+        Self {
+            active_clients: stats.active_clients,
+            scheduled_visits: stats.scheduled_visits,
+            scheduled_minutes: stats.scheduled_minutes,
+            confirmed_visits: stats.confirmed_visits,
+            completed_visits: stats.completed_visits,
+            pending_visits: stats.pending_visits,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminServiceDto {
+    #[serde(flatten)]
+    pub service: ServiceDto,
+    pub stats: ServiceStatsDto,
+}
 
 #[derive(Debug, Serialize)]
 pub struct AdminServicesResponse {
-    pub services: Vec<ServiceDto>,
+    pub services: Vec<AdminServiceDto>,
     pub active_clients_total: i64,
+    pub scheduled_visits_total: i64,
+    pub scheduled_minutes_total: i64,
     pub total_services: usize,
-    pub capacity_note: String,
+    pub week_label: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -637,7 +826,9 @@ pub fn draft_dto(post: PostRecord) -> DraftDto {
         category: post.category,
         status: post.status,
         status_label,
-        owner_name: post.owner_name.unwrap_or_else(|| "Sydney Care team".to_string()),
+        owner_name: post
+            .owner_name
+            .unwrap_or_else(|| "Sydney Care team".to_string()),
         due_label,
     }
 }
@@ -646,7 +837,7 @@ pub fn draft_dto(post: PostRecord) -> DraftDto {
 pub struct ContentMetricsDto {
     pub published_count: usize,
     pub pipeline_count: usize,
-    pub monthly_readers: String,
+    pub published_words: usize,
     pub avg_read_time: String,
 }
 
@@ -655,8 +846,8 @@ impl From<ContentMetrics> for ContentMetricsDto {
         Self {
             published_count: metrics.published_count,
             pipeline_count: metrics.pipeline_count,
-            monthly_readers: metrics.monthly_readers.to_string(),
-            avg_read_time: metrics.avg_read_time.to_string(),
+            published_words: metrics.published_words,
+            avg_read_time: metrics.avg_read_time,
         }
     }
 }
@@ -682,10 +873,7 @@ pub struct NotificationDto {
     pub is_read: bool,
 }
 
-pub fn notification_dto(
-    record: NotificationRecord,
-    now: DateTime<Utc>,
-) -> NotificationDto {
+pub fn notification_dto(record: NotificationRecord, now: DateTime<Utc>) -> NotificationDto {
     NotificationDto {
         id: record.id,
         notification_type: record.notification_type,
@@ -710,8 +898,8 @@ pub struct NotificationsResponse {
 #[derive(Debug, Clone, Serialize)]
 pub struct WeeklyHoursDto {
     pub day: String,
-    pub planned: i64,
-    pub delivered: i64,
+    pub planned: f64,
+    pub delivered: f64,
 }
 
 impl From<WeeklyHours> for WeeklyHoursDto {
@@ -745,8 +933,7 @@ impl From<CarerRecord> for CarerDto {
 pub struct ServiceDemandDto {
     pub slug: String,
     pub category: String,
-    pub active_clients: i32,
-    pub capacity: i32,
+    pub active_clients: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -754,8 +941,8 @@ pub struct DashboardResponse {
     pub today_label: String,
     pub week_label: String,
     pub weekly_hours: Vec<WeeklyHoursDto>,
-    pub delivered_total: i64,
-    pub planned_total: i64,
+    pub delivered_total: f64,
+    pub planned_total: f64,
     pub completion_percent: i64,
     pub active_clients: i64,
     pub new_referrals_total: i64,
@@ -775,7 +962,11 @@ pub fn dashboard_dto(data: DashboardData, config: &crate::config::Config) -> Das
     DashboardResponse {
         today_label: data.today_label,
         week_label: data.week_label,
-        weekly_hours: data.weekly_hours.into_iter().map(WeeklyHoursDto::from).collect(),
+        weekly_hours: data
+            .weekly_hours
+            .into_iter()
+            .map(WeeklyHoursDto::from)
+            .collect(),
         delivered_total: data.delivered_total,
         planned_total: data.planned_total,
         completion_percent: data.completion_percent,
@@ -802,14 +993,9 @@ pub fn dashboard_dto(data: DashboardData, config: &crate::config::Config) -> Das
                 slug: service.slug,
                 category: service.category,
                 active_clients: service.active_clients,
-                capacity: service.capacity,
             })
             .collect(),
-        team_on_shift: data
-            .team_on_shift
-            .into_iter()
-            .map(CarerDto::from)
-            .collect(),
+        team_on_shift: data.team_on_shift.into_iter().map(CarerDto::from).collect(),
     }
 }
 

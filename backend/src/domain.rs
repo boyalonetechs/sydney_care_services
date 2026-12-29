@@ -348,7 +348,9 @@ pub fn is_valid_email(value: &str) -> bool {
 }
 
 pub fn truncate_time(dt: DateTime<Utc>) -> DateTime<Utc> {
-    dt.with_second(0).and_then(|v| v.with_nanosecond(0)).unwrap_or(dt)
+    dt.with_second(0)
+        .and_then(|v| v.with_nanosecond(0))
+        .unwrap_or(dt)
 }
 
 #[cfg(test)]
@@ -425,13 +427,8 @@ mod tests {
     #[test]
     fn sydney_local_time_handles_dst() {
         let tz = sydney();
-        let summer = sydney_local_to_utc(
-            NaiveDate::from_ymd_opt(2026, 12, 29).unwrap(),
-            9,
-            12,
-            tz,
-        )
-        .unwrap();
+        let summer =
+            sydney_local_to_utc(NaiveDate::from_ymd_opt(2026, 12, 29).unwrap(), 9, 12, tz).unwrap();
         assert_eq!(summer.to_string(), "2026-12-28 22:12:00 UTC");
 
         let winter =

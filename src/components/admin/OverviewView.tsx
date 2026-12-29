@@ -74,6 +74,12 @@ function chartScale(points: WeeklyHoursPoint[]) {
   return Math.max(20, Math.ceil(highest / 20) * 20);
 }
 
+function formatHours(value: number) {
+  return Number.isInteger(value)
+    ? String(value)
+    : value.toFixed(1).replace(/\.0$/, "");
+}
+
 export default function OverviewView({
   dashboard,
   user,
@@ -86,11 +92,11 @@ export default function OverviewView({
   const stats: OverviewStat[] = [
     {
       label: "Care hours delivered",
-      value: String(dashboard.deliveredTotal),
+      value: formatHours(dashboard.deliveredTotal),
       unit: "hrs",
       trend: `${dashboard.completionPercent}% of plan`,
       trendTone: dashboard.completionPercent >= 95 ? "positive" : "warning",
-      footer: `${dashboard.plannedTotal} hrs planned this week`,
+      footer: `${formatHours(dashboard.plannedTotal)} hrs planned this week`,
       icon: "heart",
       tone: "bg-[#eff8f6] text-[#164e4a]",
     },
@@ -104,7 +110,7 @@ export default function OverviewView({
       tone: "bg-[#eef2f6] text-[#344054]",
     },
     {
-      label: "New referrals",
+      label: "Referrals received",
       value: String(dashboard.newReferralsTotal),
       trend:
         newReferralCount > 0 ? `${newReferralCount} to review` : "All reviewed",
@@ -138,8 +144,12 @@ export default function OverviewView({
   );
   const deliveredLine = linePath(deliveredPoints);
   const plannedLine = linePath(plannedPoints);
-  const hasChartPoints = deliveredPoints.length > 0;
-  const deliveredArea = hasChartPoints
+  const hasChartPoints =
+    deliveredPoints.length > 0 &&
+    dashboard.weeklyHours.some(
+      (entry) => entry.planned > 0 || entry.delivered > 0,
+    );
+  const deliveredArea = deliveredPoints.length > 0
     ? `${deliveredLine} L${deliveredPoints[deliveredPoints.length - 1].x.toFixed(1)} ${BASELINE} L${deliveredPoints[0].x.toFixed(1)} ${BASELINE} Z`
     : "";
   const peakDelivered = dashboard.weeklyHours.reduce(
@@ -155,16 +165,17 @@ export default function OverviewView({
     1,
     ...dashboard.serviceDemand.map((service) => service.activeClients),
   );
-  const highestCapacity = dashboard.serviceDemand.reduce<
+  const highestDemand = dashboard.serviceDemand.reduce<
     DashboardData["serviceDemand"][number] | null
   >(
     (top, service) =>
-      !top || service.capacity > top.capacity ? service : top,
+      !top || service.activeClients > top.activeClients ? service : top,
     null,
   );
-  const capacityNote = highestCapacity
-    ? `${highestCapacity.category} is at ${highestCapacity.capacity}% capacity this fortnight.`
-    : "Service capacity is balanced across the portfolio this fortnight.";
+  const demandNote =
+    highestDemand && highestDemand.activeClients > 0
+      ? `${highestDemand.category} has the largest active caseload (${highestDemand.activeClients} ${highestDemand.activeClients === 1 ? "client" : "clients"}).`
+      : "No active clients are assigned to services yet.";
 
   return (
     <div className="space-y-5 lg:space-y-4 xl:space-y-5">
@@ -360,7 +371,7 @@ export default function OverviewView({
                 Delivered
               </p>
               <p className="mt-1 text-[18px] leading-none font-semibold tracking-[-0.01em] text-admin-ink tabular-nums lg:mt-0.5 lg:text-[15px] xl:mt-1 xl:text-[18px]">
-                {dashboard.deliveredTotal} hrs
+                {formatHours(dashboard.deliveredTotal)} hrs
               </p>
             </div>
             <div className="px-3">
@@ -368,7 +379,7 @@ export default function OverviewView({
                 Planned
               </p>
               <p className="mt-1 text-[18px] leading-none font-semibold tracking-[-0.01em] text-admin-ink tabular-nums lg:mt-0.5 lg:text-[15px] xl:mt-1 xl:text-[18px]">
-                {dashboard.plannedTotal} hrs
+                {formatHours(dashboard.plannedTotal)} hrs
               </p>
             </div>
             <div className="pl-3">
@@ -581,7 +592,7 @@ export default function OverviewView({
               className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-gold lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
             />
             <p className="text-[11px] leading-relaxed text-admin-muted lg:text-[10px] xl:text-[11px]">
-              {capacityNote}
+              {demandNote}
             </p>
           </div>
         </Card>

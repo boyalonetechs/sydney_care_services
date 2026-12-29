@@ -10,7 +10,7 @@ interface NavItem {
   view: AdminView;
   label: string;
   icon: IconName;
-  badge?: "newReferrals" | "pending";
+  badge?: "newReferrals" | "pending" | "unhandledMessages";
 }
 
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
@@ -31,6 +31,12 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
         badge: "pending",
       },
       { view: "clients", label: "Clients", icon: "clients" },
+      {
+        view: "messages",
+        label: "Messages",
+        icon: "mail",
+        badge: "unhandledMessages",
+      },
     ],
   },
   {
@@ -47,6 +53,7 @@ interface AdminSidebarProps {
   onNavigate: (view: AdminView) => void;
   newReferralCount: number;
   pendingCount: number;
+  unhandledMessageCount: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   user: AuthUser;
@@ -59,6 +66,7 @@ export default function AdminSidebar({
   onNavigate,
   newReferralCount,
   pendingCount,
+  unhandledMessageCount,
   mobileOpen,
   onCloseMobile,
   user,
@@ -68,6 +76,7 @@ export default function AdminSidebar({
   const badgeCount = (badge: NavItem["badge"]) => {
     if (badge === "newReferrals") return newReferralCount;
     if (badge === "pending") return pendingCount;
+    if (badge === "unhandledMessages") return unhandledMessageCount;
     return 0;
   };
 
@@ -167,7 +176,8 @@ export default function AdminSidebar({
                           <span
                             className={cn(
                               "inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold tabular-nums lg:min-w-[17px] lg:px-1 lg:text-[9px] xl:min-w-[20px] xl:px-1.5 xl:text-[10px]",
-                              item.badge === "newReferrals"
+                              item.badge === "newReferrals" ||
+                              item.badge === "unhandledMessages"
                                 ? "bg-[#c8ad6a] text-[#0e2f2c]"
                                 : "bg-white/10 text-white/65",
                             )}
@@ -190,13 +200,19 @@ export default function AdminSidebar({
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#6ee7b7]" />
               </span>
               <p className="text-[11px] font-medium text-white/85 lg:text-[10px] xl:text-[11px]">
-                All systems normal
+                Operations snapshot
               </p>
             </div>
             <p className="mt-1.5 text-[10.5px] leading-snug text-white/45 lg:mt-1 lg:text-[9.5px] xl:mt-1.5 xl:text-[10.5px]">
               {newReferralCount > 0
-                ? `${newReferralCount} ${newReferralCount === 1 ? "referral needs" : "referrals need"} a first review today.`
-                : "Every new referral has been reviewed today."}
+                ? `${newReferralCount} ${newReferralCount === 1 ? "referral is" : "referrals are"} waiting for review.`
+                : "No referrals are waiting for review."}
+              {pendingCount > 0
+                ? ` ${pendingCount} ${pendingCount === 1 ? "visit is" : "visits are"} pending confirmation.`
+                : ""}
+              {unhandledMessageCount > 0
+                ? ` ${unhandledMessageCount} ${unhandledMessageCount === 1 ? "message is" : "messages are"} unhandled.`
+                : ""}
             </p>
             <Link
               href="/"

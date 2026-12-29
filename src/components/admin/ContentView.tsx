@@ -42,21 +42,21 @@ export default function ContentView({
     {
       label: "In pipeline",
       value: String(metrics.pipelineCount),
-      note: "Drafts and scheduled",
+      note: "Unpublished blog posts",
       icon: "note",
       tone: "bg-[#fffaeb] text-[#b54708]",
     },
     {
-      label: "Monthly readers",
-      value: metrics.monthlyReaders,
-      note: "Public blog audience",
-      icon: "users",
+      label: "Published words",
+      value: metrics.publishedWords.toLocaleString("en-AU"),
+      note: "Across live stories",
+      icon: "note",
       tone: "bg-[#eef2f6] text-[#344054]",
     },
     {
       label: "Avg. read time",
       value: metrics.avgReadTime,
-      note: "Across all articles",
+      note: "Estimated at 200 wpm",
       icon: "clock",
       tone: "bg-[#eef2f6] text-[#344054]",
     },
@@ -233,7 +233,8 @@ export default function ContentView({
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-3 lg:mt-1.5 lg:gap-2 xl:mt-2 xl:gap-3">
                     <p className="text-[11px] text-admin-muted lg:text-[10px] xl:text-[11px]">
-                      {draft.category} · Due {draft.due}
+                      {draft.category}
+                      {draft.due ? ` · Due ${draft.due}` : ""}
                     </p>
                     <span title={draft.owner} className="shrink-0">
                       <Avatar name={draft.owner} size="sm" />
@@ -255,13 +256,23 @@ export default function ContentView({
                 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#b54708] lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
               />
               <p className="text-[11px] leading-relaxed text-[#93370d] lg:text-[10px] xl:text-[11px]">
-                Next story goes live on{" "}
-                <span className="font-semibold text-[#7a2e0e]">
-                  {scheduled.due}
-                </span>
-                : {"“"}
-                {scheduled.title}
-                {"”"}.
+                {scheduled.due ? (
+                  <>
+                    Next story goes live on{" "}
+                    <span className="font-semibold text-[#7a2e0e]">
+                      {scheduled.due}
+                    </span>
+                    : {"“"}
+                    {scheduled.title}
+                    {"”"}.
+                  </>
+                ) : (
+                  <>
+                    Scheduled story: {"“"}
+                    {scheduled.title}
+                    {"”"}.
+                  </>
+                )}
               </p>
             </div>
           )}

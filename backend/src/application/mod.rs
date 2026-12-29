@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod clients;
 pub mod content;
 pub mod dashboard;
+pub mod messages;
 pub mod notifications;
 pub mod outbox;
 pub mod public;

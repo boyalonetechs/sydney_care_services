@@ -1,10 +1,11 @@
-use crate::config::Config;
+use crate::config::{Config, EmailProvider};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use chrono::{Duration as ChronoDuration, Utc};
 use lettre::message::{Mailbox, MultiPart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use serde::Serialize;
 use serde_json::Value;
 use sqlx::PgPool;
 use std::sync::Mutex;
@@ -105,6 +106,167 @@ impl EmailSender for SmtpSender {
             .await
             .map_err(|err| anyhow!("SMTP send failed: {err}"))?;
         Ok(())
+    }
+}
+
+const DEFAULT_RESEND_ENDPOINT: &str = "https://api.resend.com/emails";
+
+pub struct ResendSender {
+    client: reqwest::Client,
+    api_key: String,
+    endpoint: String,
+    from: String,
+    reply_to: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ResendEmailRequest<'a> {
+    from: &'a str,
+    to: String,
+    subject: &'a str,
+    html: &'a str,
+    text: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to: Option<&'a str>,
+}
+
+fn format_mailbox(name: Option<&str>, address: &Address) -> String {
+    Mailbox::new(
+        name.map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(ToOwned::to_owned),
+        address.clone(),
+    )
+    .to_string()
+}
+
+impl ResendSender {
+    pub fn from_config(config: &Config) -> Result<Self> {
+        let api_key = config
+            .resend_api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+            .ok_or_else(|| anyhow!("RESEND_API_KEY is required when EMAIL_PROVIDER=resend"))?
+            .to_string();
+
+        let from_address: Address = config
+            .email_from_address
+            .trim()
+            .parse()
+            .context("EMAIL_FROM_ADDRESS must be a valid email address")?;
+        let from = format_mailbox(Some(&config.email_from_name), &from_address);
+
+        let reply_to = config
+            .email_reply_to
+            .trim()
+            .parse::<Address>()
+            .ok()
+            .map(|address| address.to_string());
+
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .user_agent(concat!("sydney-care-worker/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .context("failed to build HTTP client for Resend")?;
+
+        Ok(Self::new(
+            api_key,
+            DEFAULT_RESEND_ENDPOINT.to_string(),
+            from,
+            reply_to,
+            client,
+        ))
+    }
+
+    fn new(
+        api_key: String,
+        endpoint: String,
+        from: String,
+        reply_to: Option<String>,
+        client: reqwest::Client,
+    ) -> Self {
+        Self {
+            client,
+            api_key,
+            endpoint,
+            from,
+            reply_to,
+        }
+    }
+}
+
+#[async_trait]
+impl EmailSender for ResendSender {
+    async fn send(&self, message: OutgoingEmail) -> Result<()> {
+        let to_address: Address = message
+            .to_email
+            .trim()
+            .parse()
+            .with_context(|| format!("invalid recipient address {}", message.to_email))?;
+        let to = format_mailbox(message.to_name.as_deref(), &to_address);
+
+        let payload = ResendEmailRequest {
+            from: &self.from,
+            to,
+            subject: &message.subject,
+            html: &message.html_body,
+            text: &message.text_body,
+            reply_to: self.reply_to.as_deref(),
+        };
+
+        let response = self
+            .client
+            .post(&self.endpoint)
+            .bearer_auth(&self.api_key)
+            .json(&payload)
+            .send()
+            .await
+            .context("Resend API request failed")?;
+
+        let status = response.status();
+        let request_id = response
+            .headers()
+            .get("x-request-id")
+            .and_then(|value| value.to_str().ok())
+            .map(ToOwned::to_owned);
+        let body = response.text().await.unwrap_or_default();
+
+        if !status.is_success() {
+            let error_message = serde_json::from_str::<Value>(&body)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| body.trim().chars().take(300).collect());
+            let request_suffix = request_id
+                .as_deref()
+                .map(|id| format!(" [request_id={id}]"))
+                .unwrap_or_default();
+            return Err(anyhow!(
+                "Resend API error ({}): {}{}",
+                status.as_u16(),
+                error_message,
+                request_suffix
+            ));
+        }
+
+        if let Ok(value) = serde_json::from_str::<Value>(&body) {
+            if let Some(id) = value.get("id").and_then(Value::as_str) {
+                tracing::debug!(resend_id = id, "Resend accepted email");
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn sender_from_config(config: &Config) -> Result<Box<dyn EmailSender>> {
+    match config.email_provider {
+        EmailProvider::Resend => Ok(Box::new(ResendSender::from_config(config)?)),
+        EmailProvider::Smtp => Ok(Box::new(SmtpSender::from_config(config)?)),
     }
 }
 
@@ -248,7 +410,11 @@ fn sign_off() -> String {
     paragraph("Warm regards,\nThe Sydney Care Services team")
 }
 
-pub fn render_template(template_key: &str, payload: &Value, config: &Config) -> Result<RenderedEmail> {
+pub fn render_template(
+    template_key: &str,
+    payload: &Value,
+    config: &Config,
+) -> Result<RenderedEmail> {
     let base = config.app_base_url.trim_end_matches('/').to_string();
     let reference = field(payload, "reference");
     let client_name = field(payload, "client_name");
@@ -298,7 +464,9 @@ pub fn render_template(template_key: &str, payload: &Value, config: &Config) -> 
             if !suburb.is_empty() {
                 text.push_str(&format!("Suburb: {suburb}\n"));
             }
-            text.push_str(&format!("\n{next}\n\n{base}\n\nWarm regards,\nThe Sydney Care Services team\n"));
+            text.push_str(&format!(
+                "\n{next}\n\n{base}\n\nWarm regards,\nThe Sydney Care Services team\n"
+            ));
             Ok(RenderedEmail {
                 html: html_shell(config, &heading, &inner),
                 text,
@@ -347,7 +515,9 @@ pub fn render_template(template_key: &str, payload: &Value, config: &Config) -> 
                 paragraph(&intro),
                 detail_rows(&rows),
                 quote_block(&message),
-                paragraph("Reply to this email if you would like to respond or share more information."),
+                paragraph(
+                    "Reply to this email if you would like to respond or share more information."
+                ),
             );
             let text = format!(
                 "{heading}\n\n{intro}\n\nReference: {reference}\nClient: {client_name}\nService: {service}\nCoordinator: {coordinator_name}\n\nMessage:\n{message}\n\nReply to this email if you would like to respond.\n\nWarm regards,\nThe Sydney Care Services team\n"
@@ -684,10 +854,12 @@ mod tests {
             seed_admin_name: "Test".into(),
             seed_admin_email: "test@example.com".into(),
             seed_admin_password: "TestPass!123".into(),
+            email_provider: EmailProvider::Resend,
             email_from_name: "Sydney Care Services".into(),
             email_from_address: "no-reply@sydneycare.local".into(),
             email_reply_to: "hello@sydneycare.local".into(),
             staff_notification_email: "hello@sydneycare.local".into(),
+            resend_api_key: None,
             smtp_host: "127.0.0.1".into(),
             smtp_port: 1025,
             smtp_username: None,
@@ -787,5 +959,134 @@ mod tests {
                 .unwrap();
         });
         assert_eq!(sender.messages().len(), 1);
+    }
+
+    #[test]
+    fn resend_sender_requires_api_key() {
+        let config = test_config();
+        let error = ResendSender::from_config(&config)
+            .err()
+            .expect("missing RESEND_API_KEY should fail");
+        assert!(error.to_string().contains("RESEND_API_KEY"));
+    }
+
+    #[tokio::test]
+    async fn resend_sender_posts_email_to_api() {
+        use axum::extract::State;
+        use axum::http::{HeaderMap, StatusCode};
+        use axum::routing::post;
+        use axum::{Json, Router};
+        use std::sync::Arc;
+
+        type Captured = Arc<Mutex<Option<(Option<String>, Value)>>>;
+
+        async fn capture(
+            State(captured): State<Captured>,
+            headers: HeaderMap,
+            Json(body): Json<Value>,
+        ) -> (StatusCode, Json<Value>) {
+            let authorization = headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_string);
+            *captured.lock().unwrap() = Some((authorization, body));
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({ "id": "email_test_123" })),
+            )
+        }
+
+        let captured: Captured = Arc::new(Mutex::new(None));
+        let app = Router::new()
+            .route("/emails", post(capture))
+            .with_state(captured.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let sender = ResendSender::new(
+            "re_test_key".into(),
+            format!("http://{address}/emails"),
+            "Sydney Care Services <no-reply@example.com>".into(),
+            Some("hello@example.com".into()),
+            client,
+        );
+
+        sender
+            .send(OutgoingEmail {
+                to_email: "jane@example.com".into(),
+                to_name: Some("Jane Doe".into()),
+                subject: "We received your referral".into(),
+                html_body: "<p>Hello</p>".into(),
+                text_body: "Hello".into(),
+            })
+            .await
+            .unwrap();
+
+        server.abort();
+        let (authorization, payload) = captured.lock().unwrap().clone().unwrap();
+        assert_eq!(authorization.as_deref(), Some("Bearer re_test_key"));
+        assert_eq!(
+            payload["from"],
+            "Sydney Care Services <no-reply@example.com>"
+        );
+        assert_eq!(payload["to"], "Jane Doe <jane@example.com>");
+        assert_eq!(payload["subject"], "We received your referral");
+        assert_eq!(payload["html"], "<p>Hello</p>");
+        assert_eq!(payload["text"], "Hello");
+        assert_eq!(payload["reply_to"], "hello@example.com");
+    }
+
+    #[tokio::test]
+    async fn resend_sender_surfaces_api_error() {
+        use axum::http::StatusCode;
+        use axum::routing::post;
+        use axum::{Json, Router};
+
+        async fn reject() -> (StatusCode, Json<Value>) {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({
+                    "statusCode": 422,
+                    "name": "validation_error",
+                    "message": "The from address is not verified"
+                })),
+            )
+        }
+
+        let app = Router::new().route("/emails", post(reject));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let sender = ResendSender::new(
+            "re_test_key".into(),
+            format!("http://{address}/emails"),
+            "Sydney Care Services <no-reply@example.com>".into(),
+            None,
+            client,
+        );
+
+        let error = sender
+            .send(OutgoingEmail {
+                to_email: "jane@example.com".into(),
+                to_name: None,
+                subject: "Subject".into(),
+                html_body: "<p>Hello</p>".into(),
+                text_body: "Hello".into(),
+            })
+            .await
+            .expect_err("422 response should fail");
+
+        server.abort();
+        let message = error.to_string();
+        assert!(message.contains("Resend API error (422)"));
+        assert!(message.contains("The from address is not verified"));
     }
 }

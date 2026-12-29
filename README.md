@@ -58,12 +58,15 @@ Quick start:
 docker compose -f backend/docker-compose.yml up -d   # Postgres + Mailhog
 cp backend/.env.example backend/.env
 cd backend
-cargo run --bin sydney-care-seed                    # idempotent demo data + admin account
+cargo run --bin sydney-care-seed                    # idempotent catalog + admin account
 cargo run --bin sydney-care-api                     # API on :8080
-cargo run --bin sydney-care-worker                  # SMTP outbox worker
+cargo run --bin sydney-care-worker                  # email outbox worker (Resend or local SMTP)
 ```
 
-Local admin credentials seeded by default: `amara@sydneycare.local` / `AmaraDev!2026`. See
+The seed binary loads the real service and blog catalog content plus carers and the initial staff
+account. It does not create demo referrals, clients, appointments, messages or notifications, so
+the admin views start empty and populate from live submissions and staff actions. Local admin
+credentials seeded by default: `amara@sydneycare.local` / `AmaraDev!2026`. See
 [`backend/README.md`](./backend/README.md) for configuration, API routes, email templates, tests
 and production notes, and [`docs/sydney-care-backend-plan.md`](./docs/sydney-care-backend-plan.md)
 for the full architecture plan.

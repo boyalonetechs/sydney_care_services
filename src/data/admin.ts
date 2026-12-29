@@ -3,6 +3,7 @@ export type AdminView =
   | "referrals"
   | "appointments"
   | "clients"
+  | "messages"
   | "services"
   | "content";
 
@@ -11,6 +12,7 @@ export const VIEW_LABELS: Record<AdminView, string> = {
   referrals: "Referrals",
   appointments: "Appointments",
   clients: "Clients",
+  messages: "Messages",
   services: "Services",
   content: "Content",
 };
@@ -81,6 +83,15 @@ export interface AdminClient {
   joined: string;
 }
 
+export interface ServiceStats {
+  activeClients: number;
+  scheduledVisits: number;
+  scheduledMinutes: number;
+  confirmedVisits: number;
+  completedVisits: number;
+  pendingVisits: number;
+}
+
 export interface AdminService {
   id: string;
   slug: string;
@@ -94,17 +105,31 @@ export interface AdminService {
   about: string;
   helpMaxWidth: number;
   helpItems: string[];
-  activeClients: number;
-  weeklyHours: number;
-  capacity: number;
-  trend: string;
+  updatedAt: string;
+  stats: ServiceStats;
 }
 
-export interface ServiceStat {
-  slug: string;
-  category: string;
-  activeClients: number;
-  capacity: number;
+export type MessageKind = "contact" | "subscribe";
+
+export interface AdminMessage {
+  id: string;
+  kind: MessageKind;
+  name: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string | null;
+  message: string;
+  created: string;
+  handled: boolean;
+  handledLabel: string | null;
+  handledByName: string | null;
+}
+
+export interface MessageCounts {
+  all: number;
+  unhandled: number;
+  handled: number;
 }
 
 export type DraftStatus = "Draft" | "In review" | "Scheduled";
@@ -138,7 +163,7 @@ export interface AdminPost {
 export interface ContentMetrics {
   publishedCount: number;
   pipelineCount: number;
-  monthlyReaders: string;
+  publishedWords: number;
   avgReadTime: string;
 }
 

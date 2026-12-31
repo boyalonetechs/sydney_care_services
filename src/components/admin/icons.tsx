@@ -24,6 +24,7 @@ export type IconName =
   | "spark"
   | "external"
   | "note"
+  | "edit"
   | "users"
   | "heart"
   | "logout"
@@ -160,6 +161,12 @@ export default function Icon({ name, className = "h-5 w-5", ...props }: IconProp
         <>
           <path d="M5 4.5h14v15H5z" />
           <path d="M8.5 9h7M8.5 12.5h7M8.5 16h4" />
+        </>
+      )}
+      {name === "edit" && (
+        <>
+          <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z" />
+          <path d="m13.5 5.5 5 5" />
         </>
       )}
       {name === "users" && (

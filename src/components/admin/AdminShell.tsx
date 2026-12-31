@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
   VIEW_LABELS,
   type AdminAppointment,
+  type AdminCarer,
   type AdminNotification,
   type AdminReferral,
   type AdminView,
@@ -16,12 +17,14 @@ import {
   ApiError,
   confirmAppointment as confirmAppointmentRequest,
   createAppointment as createAppointmentRequest,
+  createCarer as createCarerRequest,
   createReferral,
   errorMessage,
   getAdminServices,
   getAppointmentOptions,
   getContent,
   getDashboard,
+  listAdminCarers,
   listAppointments,
   listClients,
   listMessages,
@@ -31,8 +34,11 @@ import {
   markAllNotificationsRead,
   markMessageHandled,
   markNotificationRead,
+  resolveAppointmentChangeRequest,
   sendReferralMessage,
+  updateCarer as updateCarerRequest,
   updateReferralStatus,
+  type AdminCarersResult,
   type AdminContentResult,
   type AdminServicesResult,
   type AppointmentOptions,
@@ -43,6 +49,7 @@ import {
 } from "@/lib/api";
 import AdminSidebar from "./AdminSidebar";
 import AppointmentsView from "./AppointmentsView";
+import type { CarerFormInput } from "./CarerDialog";
 import ClientsView from "./ClientsView";
 import ContentView from "./ContentView";
 import Icon, { type IconName } from "./icons";
@@ -52,6 +59,7 @@ import NewReferralDialog, { type NewReferralInput } from "./NewReferralDialog";
 import OverviewView from "./OverviewView";
 import ReferralsView from "./ReferralsView";
 import ServicesView from "./ServicesView";
+import TeamView from "./TeamView";
 import { cn, initialsOf } from "./AdminUi";
 
 type ReferralFilter = ReferralStatus | "All";
@@ -79,6 +87,21 @@ function formatTodayLabel() {
   } catch {
     return "";
   }
+}
+
+function sortCarers(carers: AdminCarer[]): AdminCarer[] {
+  return [...carers].sort((left, right) => {
+    if (left.isActive !== right.isActive) return left.isActive ? -1 : 1;
+    return left.name.localeCompare(right.name, "en", { sensitivity: "base" });
+  });
+}
+
+function sortCarerOptions(
+  carers: AppointmentOptions["carers"],
+): AppointmentOptions["carers"] {
+  return [...carers].sort((left, right) =>
+    left.name.localeCompare(right.name, "en", { sensitivity: "base" }),
+  );
 }
 
 function notificationVisual(type: string): { icon: IconName; tone: string } {
@@ -122,8 +145,14 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
   const [referrals, setReferrals] = useState<AdminReferral[]>([]);
   const [appointments, setAppointments] = useState<AdminAppointment[]>([]);
   const [appointmentDays, setAppointmentDays] = useState<AppointmentDay[]>([]);
+  const [appointmentFrom, setAppointmentFrom] = useState<string | undefined>(
+    undefined,
+  );
   const [weekLabel, setWeekLabel] = useState("");
   const [clientsResult, setClientsResult] = useState<ClientListResult | null>(
+    null,
+  );
+  const [carersResult, setCarersResult] = useState<AdminCarersResult | null>(
     null,
   );
   const [servicesResult, setServicesResult] =
@@ -152,8 +181,9 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
     Promise.all([
       getDashboard(),
       listReferrals(),
-      listAppointments(),
+      listAppointments(appointmentFrom ? { from: appointmentFrom } : undefined),
       listClients(),
+      listAdminCarers(),
       getAdminServices(),
       getContent(),
       listNotifications(),
@@ -166,6 +196,7 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
           referralsData,
           appointmentsData,
           clientsData,
+          carersData,
           servicesData,
           contentData,
           notificationsData,
@@ -179,6 +210,7 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
           setAppointmentDays(appointmentsData.days);
           setWeekLabel(appointmentsData.weekLabel);
           setClientsResult(clientsData);
+          setCarersResult(carersData);
           setServicesResult(servicesData);
           setContentResult(contentData);
           setNotifications(notificationsData.notifications);
@@ -203,7 +235,7 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
     return () => {
       cancelled = true;
     };
-  }, [reloadToken, router]);
+  }, [reloadToken, router, appointmentFrom]);
 
   useEffect(() => {
     if (!toast) return;
@@ -403,6 +435,40 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
     }
   };
 
+  const handleResolveChangeRequest = async (
+    appointmentId: string,
+    requestId: string,
+    action: "approve" | "decline",
+  ): Promise<boolean> => {
+    try {
+      const result = await resolveAppointmentChangeRequest(
+        appointmentId,
+        requestId,
+        action,
+      );
+      setAppointments((previous) =>
+        previous.map((appointment) =>
+          appointment.id === appointmentId ? result.appointment : appointment,
+        ),
+      );
+      refreshData();
+      const verb = action === "approve" ? "approved" : "declined";
+      showToast(
+        `Change request ${verb} for ${result.appointment.client}${result.emailQueued ? " · client email queued" : ""}`,
+        "success",
+      );
+      return true;
+    } catch (error) {
+      const message = handleUnauthorizedOrMessage(error);
+      if (message) showToast(message, "error");
+      return false;
+    }
+  };
+
+  const handleAppointmentWeekChange = (from?: string) => {
+    setAppointmentFrom(from || undefined);
+  };
+
   const handleCreateAppointment = async (
     input: NewAppointmentInput,
   ): Promise<void> => {
@@ -429,6 +495,105 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
         return;
       }
       throw error;
+    }
+  };
+
+  const syncCarerState = useCallback((carer: AdminCarer) => {
+    setCarersResult((previous) => {
+      const current = previous?.carers ?? [];
+      const exists = current.some((entry) => entry.id === carer.id);
+      const next = exists
+        ? current.map((entry) => (entry.id === carer.id ? carer : entry))
+        : [...current, carer];
+      return { carers: sortCarers(next) };
+    });
+    setAppointmentOptions((previous) => {
+      if (!previous) return previous;
+      const remaining = previous.carers.filter(
+        (entry) => entry.id !== carer.id,
+      );
+      if (!carer.isActive) {
+        return { ...previous, carers: remaining };
+      }
+      return {
+        ...previous,
+        carers: sortCarerOptions([
+          ...remaining,
+          { id: carer.id, name: carer.name, role: carer.role },
+        ]),
+      };
+    });
+    setDashboard((previous) => {
+      if (!previous) return previous;
+      const onShift = previous.teamOnShift.some(
+        (member) => member.id === carer.id,
+      );
+      if (!carer.isActive) {
+        return {
+          ...previous,
+          teamOnShift: previous.teamOnShift.filter(
+            (member) => member.id !== carer.id,
+          ),
+        };
+      }
+      if (!onShift) return previous;
+      return {
+        ...previous,
+        teamOnShift: previous.teamOnShift.map((member) =>
+          member.id === carer.id
+            ? { id: carer.id, name: carer.name, role: carer.role }
+            : member,
+        ),
+      };
+    });
+  }, []);
+
+  const handleSaveCarer = async (
+    id: string | null,
+    input: CarerFormInput,
+  ): Promise<void> => {
+    try {
+      const carer = id
+        ? await updateCarerRequest(id, {
+            name: input.name,
+            role: input.role,
+          })
+        : await createCarerRequest(input);
+      syncCarerState(carer);
+      showToast(
+        id
+          ? `${carer.name} updated`
+          : `${carer.name} added to the care team`,
+        "success",
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/admin/login");
+        router.refresh();
+        return;
+      }
+      throw error;
+    }
+  };
+
+  const handleSetCarerActive = async (
+    carer: AdminCarer,
+    isActive: boolean,
+  ): Promise<boolean> => {
+    try {
+      const updated = await updateCarerRequest(carer.id, { isActive });
+      syncCarerState(updated);
+      showToast(
+        isActive
+          ? `${updated.name} reactivated and available for rostering`
+          : `${updated.name} deactivated and removed from new assignments`,
+        "success",
+      );
+      return true;
+    } catch (error) {
+      const message = handleUnauthorizedOrMessage(error);
+      if (message) showToast(message, "error");
+      return false;
     }
   };
 
@@ -836,6 +1001,8 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
               options={appointmentOptions}
               onConfirm={handleConfirmAppointment}
               onCreate={handleCreateAppointment}
+              onWeekChange={handleAppointmentWeekChange}
+              onResolveChangeRequest={handleResolveChangeRequest}
             />
           )}
 
@@ -851,6 +1018,14 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
               messages={messagesResult.messages}
               counts={messagesResult.counts}
               onToggleHandled={handleToggleMessage}
+            />
+          )}
+
+          {view === "team" && carersResult && (
+            <TeamView
+              carers={carersResult.carers}
+              onSave={handleSaveCarer}
+              onSetActive={handleSetCarerActive}
             />
           )}
 

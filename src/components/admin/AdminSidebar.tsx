@@ -42,6 +42,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Operations",
     items: [
+      { view: "team", label: "Team", icon: "users" },
       { view: "services", label: "Services", icon: "services" },
       { view: "content", label: "Content", icon: "content" },
     ],

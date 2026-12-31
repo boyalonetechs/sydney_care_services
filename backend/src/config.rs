@@ -4,31 +4,6 @@ use std::env;
 use std::str::FromStr;
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EmailProvider {
-    Resend,
-    Smtp,
-}
-
-impl EmailProvider {
-    pub fn parse(value: &str) -> Result<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "resend" => Ok(Self::Resend),
-            "smtp" => Ok(Self::Smtp),
-            other => Err(anyhow!(
-                "EMAIL_PROVIDER must be 'resend' or 'smtp' (got '{other}')"
-            )),
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Resend => "resend",
-            Self::Smtp => "smtp",
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct Config {
     pub app_env: String,
@@ -42,25 +17,25 @@ pub struct Config {
     pub session_ttl_hours: i64,
     pub cookie_secure: bool,
 
+    pub client_session_cookie_name: String,
+    pub client_session_ttl_hours: i64,
+    pub client_verification_ttl_hours: i64,
+    pub client_password_reset_ttl_minutes: i64,
+    pub appointment_reminders_enabled: bool,
+    pub appointment_reminder_hours: i64,
+
     pub cors_allowed_origins: Vec<String>,
 
     pub seed_admin_name: String,
     pub seed_admin_email: String,
     pub seed_admin_password: String,
 
-    pub email_provider: EmailProvider,
     pub email_from_name: String,
     pub email_from_address: String,
     pub email_reply_to: String,
     pub staff_notification_email: String,
 
     pub resend_api_key: Option<String>,
-
-    pub smtp_host: String,
-    pub smtp_port: u16,
-    pub smtp_username: Option<String>,
-    pub smtp_password: Option<String>,
-    pub smtp_starttls: bool,
 
     pub email_worker_poll_seconds: u64,
     pub email_max_attempts: i32,
@@ -115,11 +90,18 @@ impl Config {
             .parse::<i64>()
             .context("SESSION_TTL_HOURS must be an integer")?;
 
-        let email_provider = EmailProvider::parse(&env_or("EMAIL_PROVIDER", "resend"))?;
-
-        let smtp_port = env_or("SMTP_PORT", "1025")
-            .parse::<u16>()
-            .context("SMTP_PORT must be a valid port")?;
+        let client_session_ttl_hours = env_or("CLIENT_SESSION_TTL_HOURS", "24")
+            .parse::<i64>()
+            .context("CLIENT_SESSION_TTL_HOURS must be an integer")?;
+        let client_verification_ttl_hours = env_or("CLIENT_VERIFICATION_TTL_HOURS", "48")
+            .parse::<i64>()
+            .context("CLIENT_VERIFICATION_TTL_HOURS must be an integer")?;
+        let client_password_reset_ttl_minutes = env_or("CLIENT_PASSWORD_RESET_TTL_MINUTES", "60")
+            .parse::<i64>()
+            .context("CLIENT_PASSWORD_RESET_TTL_MINUTES must be an integer")?;
+        let appointment_reminder_hours = env_or("APPOINTMENT_REMINDER_HOURS", "24")
+            .parse::<i64>()
+            .context("APPOINTMENT_REMINDER_HOURS must be an integer")?;
 
         let email_worker_poll_seconds = env_or("EMAIL_WORKER_POLL_SECONDS", "5")
             .parse::<u64>()
@@ -141,6 +123,20 @@ impl Config {
         if session_ttl_hours <= 0 {
             return Err(anyhow!("SESSION_TTL_HOURS must be positive"));
         }
+        if client_session_ttl_hours <= 0 {
+            return Err(anyhow!("CLIENT_SESSION_TTL_HOURS must be positive"));
+        }
+        if client_verification_ttl_hours <= 0 {
+            return Err(anyhow!("CLIENT_VERIFICATION_TTL_HOURS must be positive"));
+        }
+        if client_password_reset_ttl_minutes <= 0 {
+            return Err(anyhow!(
+                "CLIENT_PASSWORD_RESET_TTL_MINUTES must be positive"
+            ));
+        }
+        if appointment_reminder_hours <= 0 {
+            return Err(anyhow!("APPOINTMENT_REMINDER_HOURS must be positive"));
+        }
         if email_max_attempts <= 0 {
             return Err(anyhow!("EMAIL_MAX_ATTEMPTS must be positive"));
         }
@@ -157,13 +153,22 @@ impl Config {
             session_ttl_hours,
             cookie_secure: env_bool("COOKIE_SECURE", false),
 
+            client_session_cookie_name: env_or(
+                "CLIENT_SESSION_COOKIE_NAME",
+                "sydney_client_session",
+            ),
+            client_session_ttl_hours,
+            client_verification_ttl_hours,
+            client_password_reset_ttl_minutes,
+            appointment_reminders_enabled: env_bool("APPOINTMENT_REMINDERS_ENABLED", false),
+            appointment_reminder_hours,
+
             cors_allowed_origins,
 
             seed_admin_name: env_or("SEED_ADMIN_NAME", "Amara Okafor"),
             seed_admin_email: env_or("SEED_ADMIN_EMAIL", "amara@sydneycare.local"),
             seed_admin_password: env_or("SEED_ADMIN_PASSWORD", "AmaraDev!2026"),
 
-            email_provider,
             email_from_name: env_or("EMAIL_FROM_NAME", "Sydney Care Services"),
             email_from_address: env_or("EMAIL_FROM_ADDRESS", "no-reply@sydneycare.local"),
             email_reply_to: env_or("EMAIL_REPLY_TO", "hello@sydneycare.local"),
@@ -171,12 +176,6 @@ impl Config {
                 .unwrap_or_else(|| "hello@sydneycare.local".to_string()),
 
             resend_api_key: env_optional("RESEND_API_KEY"),
-
-            smtp_host: env_or("SMTP_HOST", "127.0.0.1"),
-            smtp_port,
-            smtp_username: env_optional("SMTP_USERNAME"),
-            smtp_password: env_optional("SMTP_PASSWORD"),
-            smtp_starttls: env_bool("SMTP_STARTTLS", false),
 
             email_worker_poll_seconds,
             email_max_attempts,

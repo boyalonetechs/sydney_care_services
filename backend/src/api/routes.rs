@@ -1,4 +1,4 @@
-use crate::api::handlers;
+use crate::api::{handlers, portal_handlers};
 use crate::error::AppError;
 use crate::state::AppState;
 use axum::extract::DefaultBodyLimit;
@@ -21,9 +21,44 @@ pub fn build_app(state: AppState) -> Router {
         .route("/public/posts/{slug}", get(handlers::get_public_post))
         // Public forms
         .route("/public/referrals", post(handlers::submit_public_referral))
+        .route(
+            "/public/appointments",
+            post(handlers::submit_public_appointment),
+        )
         .route("/public/contact", post(handlers::submit_public_contact))
         .route("/public/subscribe", post(handlers::submit_subscribe))
-        // Auth
+        // Client portal (separate account and session cookie from staff auth)
+        .route("/portal/auth/signup", post(portal_handlers::signup))
+        .route("/portal/auth/login", post(portal_handlers::login))
+        .route("/portal/auth/logout", post(portal_handlers::logout))
+        .route("/portal/auth/me", get(portal_handlers::me))
+        .route(
+            "/portal/auth/verify-email",
+            post(portal_handlers::verify_email),
+        )
+        .route(
+            "/portal/auth/resend-verification",
+            post(portal_handlers::resend_verification),
+        )
+        .route(
+            "/portal/auth/forgot-password",
+            post(portal_handlers::forgot_password),
+        )
+        .route(
+            "/portal/auth/reset-password",
+            post(portal_handlers::reset_password),
+        )
+        .route("/portal/dashboard", get(portal_handlers::dashboard))
+        .route("/portal/contact", patch(portal_handlers::update_contact))
+        .route(
+            "/portal/appointments",
+            post(portal_handlers::create_appointment),
+        )
+        .route(
+            "/portal/appointments/{identifier}/change-requests",
+            post(portal_handlers::create_change_request),
+        )
+        // Staff auth
         .route("/auth/login", post(handlers::login))
         .route("/auth/logout", post(handlers::logout))
         .route("/auth/me", get(handlers::me))
@@ -56,6 +91,10 @@ pub fn build_app(state: AppState) -> Router {
             "/admin/appointments/{identifier}/status",
             patch(handlers::update_appointment_status),
         )
+        .route(
+            "/admin/appointments/{identifier}/change-requests/{request_id}",
+            patch(handlers::resolve_appointment_change_request),
+        )
         // Admin clients (read-only)
         .route("/admin/clients", get(handlers::list_clients))
         // Admin messages (contact + newsletter)
@@ -67,6 +106,12 @@ pub fn build_app(state: AppState) -> Router {
         // Admin services & content
         .route("/admin/services", get(handlers::list_admin_services))
         .route("/admin/content", get(handlers::get_content))
+        // Admin team (carers & support workers)
+        .route(
+            "/admin/carers",
+            get(handlers::list_carers).post(handlers::create_carer),
+        )
+        .route("/admin/carers/{identifier}", patch(handlers::update_carer))
         // Admin notifications
         .route("/admin/notifications", get(handlers::list_notifications))
         .route(

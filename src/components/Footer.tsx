@@ -12,6 +12,7 @@ const NAV_LINKS = [
   { label: "Teams", href: "/team" },
   { label: "Blog", href: "/blog" },
   { label: "Contact Us", href: "/contact" },
+  { label: "Client Portal", href: "/portal" },
 ];
 
 const LEGAL_LINKS = [

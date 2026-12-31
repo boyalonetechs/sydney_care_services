@@ -55,21 +55,31 @@ same-origin. `/admin` requires a staff login at `/admin/login`.
 Quick start:
 
 ```bash
-docker compose -f backend/docker-compose.yml up -d   # Postgres + Mailhog
-cp backend/.env.example backend/.env
+docker compose -f backend/docker-compose.yml up -d   # Postgres
+cp backend/.env.example backend/.env                 # add RESEND_API_KEY for live email
 cd backend
 cargo run --bin sydney-care-seed                    # idempotent catalog + admin account
 cargo run --bin sydney-care-api                     # API on :8080
-cargo run --bin sydney-care-worker                  # email outbox worker (Resend or local SMTP)
+cargo run --bin sydney-care-worker                  # email outbox worker (Resend)
 ```
 
 The seed binary loads the real service and blog catalog content plus carers and the initial staff
 account. It does not create demo referrals, clients, appointments, messages or notifications, so
-the admin views start empty and populate from live submissions and staff actions. Local admin
+the admin views start empty and populate from live submissions and staff actions. Public
+“Book An Appointment” submissions create a pending appointment (and a new client when needed) in
+admin Appointments with the preferred day, time, contact number and notes, rather than a referral. Local admin
 credentials seeded by default: `amara@sydneycare.local` / `AmaraDev!2026`. See
 [`backend/README.md`](./backend/README.md) for configuration, API routes, email templates, tests
 and production notes, and [`docs/sydney-care-backend-plan.md`](./docs/sydney-care-backend-plan.md)
 for the full architecture plan.
+
+A separate **Client & Family Portal** lives at `/portal` with its own
+`client_accounts` / `client_sessions` tables and `sydney_client_session` cookie, independent of
+staff auth. Clients verify their email before activation, then see upcoming and past appointments
+(without internal care notes), can update contact details and request reschedules or
+cancellations. Staff review pending requests inside the admin Appointments view. Transactional
+email (verification, welcome, password reset, booking/confirmation, portal change requests and
+optional reminders) is delivered through Resend via the durable outbox worker.
 
 ## Project Structure
 

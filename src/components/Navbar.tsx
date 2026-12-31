@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { key: "services", label: "Services", href: "/services" },
   { key: "team", label: "Team", href: "/team" },
   { key: "blog", label: "Blog", href: "/blog" },
+  { key: "portal", label: "Client Portal", href: "/portal" },
 ] as const;
 
 export type NavKey = (typeof NAV_ITEMS)[number]["key"] | "contact";
@@ -55,7 +56,7 @@ export default function Navbar({ active = "home" }: NavbarProps) {
           <BrandLogo />
         </Link>
 
-        <nav className="hidden items-center gap-10 text-[14.5px] font-medium md:flex">
+        <nav className="hidden items-center gap-8 text-[14px] font-medium lg:flex xl:gap-9 xl:text-[14.5px]">
           {NAV_ITEMS.map((item) => (
             <Link
               key={item.key}

@@ -4,6 +4,7 @@ export type AdminView =
   | "appointments"
   | "clients"
   | "messages"
+  | "team"
   | "services"
   | "content";
 
@@ -13,6 +14,7 @@ export const VIEW_LABELS: Record<AdminView, string> = {
   appointments: "Appointments",
   clients: "Clients",
   messages: "Messages",
+  team: "Team",
   services: "Services",
   content: "Content",
 };
@@ -46,6 +48,16 @@ export type AppointmentStatus =
   | "Completed"
   | "Cancelled";
 
+export interface AdminPendingChangeRequest {
+  id: string;
+  kind: string;
+  kindLabel: string;
+  preferredDateLabel: string | null;
+  preferredTimeLabel: string | null;
+  note: string;
+  createdLabel: string;
+}
+
 export interface AdminAppointment {
   id: string;
   day: string;
@@ -53,11 +65,16 @@ export interface AdminAppointment {
   time: string;
   duration: string;
   client: string;
+  clientEmail: string | null;
+  clientPhone: string | null;
   suburb: string;
   service: string;
   carer: string;
   status: AppointmentStatus;
   statusCode: AppointmentStatusCode;
+  notes: string | null;
+  source: "admin" | "public" | "portal";
+  pendingChangeRequest: AdminPendingChangeRequest | null;
 }
 
 export interface AppointmentDay {
@@ -81,6 +98,17 @@ export interface AdminClient {
   status: ClientStatus;
   statusCode: ClientStatusCode;
   joined: string;
+}
+
+export interface AdminCarer {
+  id: string;
+  name: string;
+  role: string;
+  isActive: boolean;
+  activeClients: number;
+  upcomingVisits: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ServiceStats {

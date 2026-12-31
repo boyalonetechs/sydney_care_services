@@ -1,18 +1,22 @@
 use crate::application::appointments::{AppointmentDay, AppointmentOptions, AppointmentRecord};
 use crate::application::auth::StaffUser;
+use crate::application::carers::CarerDetailRecord;
 use crate::application::catalog::{CarerRecord, PostRecord, ServiceRecord, ServiceStats};
 use crate::application::clients::{ClientCounts, ClientRecord};
 use crate::application::content::ContentMetrics;
 use crate::application::dashboard::{DashboardData, WeeklyHours};
 use crate::application::messages::{ContactMessageRecord, MessageCounts};
 use crate::application::notifications::NotificationRecord;
+use crate::application::portal::{
+    ClientAccount, ContactRecord, PortalAppointmentRecord, PortalChangeRequestRecord,
+};
 use crate::application::referrals::{
     ReferralCounts, ReferralEventRecord, ReferralMessageRecord, ReferralRecord,
 };
 use crate::domain::{
-    age_from_dob, format_date_label, format_day_code, format_duration_label, format_received_label,
-    format_relative_time, format_time_label, AppointmentStatus, ClientStatus, PostStatus,
-    ReferralStatus,
+    age_from_dob, format_date_label, format_day_code, format_duration_label,
+    format_long_date_label, format_received_label, format_relative_time, format_time_label,
+    AppointmentStatus, ClientStatus, PostStatus, ReferralStatus,
 };
 use crate::error::AppError;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
@@ -47,6 +51,28 @@ pub struct PublicReferralRequest {
     pub service: Option<String>,
     #[serde(default)]
     pub source: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PublicAppointmentRequest {
+    #[serde(default)]
+    pub first_name: String,
+    #[serde(default)]
+    pub last_name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub phone: String,
+    #[serde(default)]
+    pub service: String,
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub time: String,
+    #[serde(default)]
+    pub duration_minutes: Option<i32>,
+    #[serde(default)]
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -130,6 +156,24 @@ pub struct CreateAppointmentRequest {
     pub notes: Option<String>,
     #[serde(default)]
     pub status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateCarerRequest {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub role: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateCarerRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub is_active: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -239,6 +283,18 @@ pub struct PublicReferralResponse {
     pub reference: String,
     pub status: String,
     pub email_queued: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PublicAppointmentResponse {
+    pub id: Uuid,
+    pub status: String,
+    pub status_label: String,
+    pub email_queued: bool,
+    pub date_label: String,
+    pub time_label: String,
+    pub duration_label: String,
     pub message: String,
 }
 
@@ -450,6 +506,7 @@ pub struct AppointmentDto {
     pub client_id: Option<Uuid>,
     pub client: String,
     pub client_email: Option<String>,
+    pub client_phone: Option<String>,
     pub carer: String,
     pub service: String,
     pub service_slug: Option<String>,
@@ -465,6 +522,19 @@ pub struct AppointmentDto {
     pub status: String,
     pub status_label: String,
     pub notes: Option<String>,
+    pub source: String,
+    pub pending_change_request: Option<AdminChangeRequestDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminChangeRequestDto {
+    pub id: Uuid,
+    pub kind: String,
+    pub kind_label: String,
+    pub preferred_date_label: Option<String>,
+    pub preferred_time_label: Option<String>,
+    pub note: String,
+    pub created_label: String,
 }
 
 pub fn appointment_dto(record: AppointmentRecord, tz: Tz) -> AppointmentDto {
@@ -472,11 +542,35 @@ pub fn appointment_dto(record: AppointmentRecord, tz: Tz) -> AppointmentDto {
     let status_label = AppointmentStatus::from_db(&record.status)
         .map(|status| status.label().to_string())
         .unwrap_or_else(|| record.status.clone());
+    let pending_change_request = record.pending_request_id.map(|id| {
+        let kind = record.pending_request_kind.clone().unwrap_or_default();
+        AdminChangeRequestDto {
+            id,
+            kind_label: if kind == "reschedule" {
+                "Reschedule".to_string()
+            } else {
+                "Cancellation".to_string()
+            },
+            kind,
+            preferred_date_label: record
+                .pending_request_preferred_at
+                .map(|value| format_long_date_label(value, tz)),
+            preferred_time_label: record
+                .pending_request_preferred_at
+                .map(|value| format_time_label(value, tz)),
+            note: record.pending_request_note.clone().unwrap_or_default(),
+            created_label: record
+                .pending_request_created_at
+                .map(|value| format_received_label(value, Utc::now(), tz))
+                .unwrap_or_default(),
+        }
+    });
     AppointmentDto {
         id: record.id,
         client_id: record.client_id,
         client: record.client_name,
         client_email: record.client_email,
+        client_phone: record.client_phone,
         carer: record.carer_name,
         service: record.service,
         service_slug: record.service_slug,
@@ -492,6 +586,8 @@ pub fn appointment_dto(record: AppointmentRecord, tz: Tz) -> AppointmentDto {
         status: record.status,
         status_label,
         notes: record.notes,
+        source: record.source,
+        pending_change_request,
     }
 }
 
@@ -930,6 +1026,43 @@ impl From<CarerRecord> for CarerDto {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct AdminCarerDto {
+    pub id: Uuid,
+    pub name: String,
+    pub role: String,
+    pub is_active: bool,
+    pub active_clients: i64,
+    pub upcoming_visits: i64,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<CarerDetailRecord> for AdminCarerDto {
+    fn from(value: CarerDetailRecord) -> Self {
+        Self {
+            id: value.id,
+            name: value.name,
+            role: value.role,
+            is_active: value.is_active,
+            active_clients: value.active_clients,
+            upcoming_visits: value.upcoming_visits,
+            created_at: value.created_at,
+            updated_at: value.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminCarersResponse {
+    pub carers: Vec<AdminCarerDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminCarerResponse {
+    pub carer: AdminCarerDto,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct ServiceDemandDto {
     pub slug: String,
     pub category: String,
@@ -1001,4 +1134,295 @@ pub fn dashboard_dto(data: DashboardData, config: &crate::config::Config) -> Das
 
 pub fn validation_error(message: &str) -> AppError {
     AppError::validation(message)
+}
+
+// ---------- Client portal ----------
+
+#[derive(Debug, Deserialize)]
+pub struct PortalSignupRequest {
+    #[serde(default)]
+    pub first_name: String,
+    #[serde(default)]
+    pub last_name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PortalLoginRequest {
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PortalTokenRequest {
+    #[serde(default)]
+    pub token: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PortalEmailRequest {
+    #[serde(default)]
+    pub email: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PortalResetPasswordRequest {
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PortalUpdateContactRequest {
+    #[serde(default)]
+    pub phone: String,
+    #[serde(default)]
+    pub suburb: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PortalChangeRequestCreate {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub preferred_date: Option<String>,
+    #[serde(default)]
+    pub preferred_time: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PortalBookingRequest {
+    #[serde(default)]
+    pub service: String,
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub time: String,
+    #[serde(default)]
+    pub duration_minutes: Option<i32>,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ResolveChangeRequestRequest {
+    #[serde(default)]
+    pub action: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PortalUserDto {
+    pub id: Uuid,
+    pub client_id: Option<Uuid>,
+    pub first_name: String,
+    pub last_name: String,
+    pub name: String,
+    pub email: String,
+    pub phone: String,
+    pub suburb: String,
+    pub email_verified: bool,
+    pub client_linked: bool,
+}
+
+pub fn portal_user_dto(account: &ClientAccount) -> PortalUserDto {
+    PortalUserDto {
+        id: account.id,
+        client_id: account.client_id,
+        first_name: account.first_name.clone(),
+        last_name: account.last_name.clone(),
+        name: account.full_name(),
+        email: account.email.clone(),
+        phone: account.phone.clone(),
+        suburb: account.suburb.clone(),
+        email_verified: account.email_verified_at.is_some(),
+        client_linked: account.client_id.is_some(),
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct PortalAuthResponse {
+    pub user: PortalUserDto,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PortalMessageResponse {
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PortalContactDto {
+    pub first_name: String,
+    pub last_name: String,
+    pub name: String,
+    pub email: String,
+    pub phone: String,
+    pub suburb: String,
+    pub client_linked: bool,
+    pub client_since_label: Option<String>,
+    pub service_name: Option<String>,
+}
+
+pub fn portal_contact_dto(record: ContactRecord, tz: Tz) -> PortalContactDto {
+    let name = format!("{} {}", record.first_name, record.last_name)
+        .trim()
+        .to_string();
+    PortalContactDto {
+        first_name: record.first_name,
+        last_name: record.last_name,
+        name,
+        email: record.email,
+        phone: record.phone,
+        suburb: record.suburb,
+        client_linked: record.client_linked,
+        client_since_label: record
+            .client_since
+            .map(|value| format!("Client since {}", value.with_timezone(&tz).format("%B %Y"))),
+        service_name: record.service_name,
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PortalChangeRequestDto {
+    pub id: Uuid,
+    pub kind: String,
+    pub kind_label: String,
+    pub preferred_date_label: Option<String>,
+    pub preferred_time_label: Option<String>,
+    pub note: String,
+    pub status: String,
+    pub status_label: String,
+    pub created_label: String,
+}
+
+pub fn portal_change_request_dto(
+    record: &PortalChangeRequestRecord,
+    tz: Tz,
+    now: DateTime<Utc>,
+) -> PortalChangeRequestDto {
+    let kind_label = match record.kind.as_str() {
+        "reschedule" => "Reschedule",
+        "cancellation" => "Cancellation",
+        _ => "Change request",
+    };
+    let status_label = match record.status.as_str() {
+        "pending" => "Awaiting review",
+        "approved" => "Approved",
+        "declined" => "Declined",
+        "withdrawn" => "Withdrawn",
+        _ => "Pending",
+    };
+    PortalChangeRequestDto {
+        id: record.id,
+        kind: record.kind.clone(),
+        kind_label: kind_label.to_string(),
+        preferred_date_label: record
+            .preferred_starts_at
+            .map(|value| format_long_date_label(value, tz)),
+        preferred_time_label: record
+            .preferred_starts_at
+            .map(|value| format_time_label(value, tz)),
+        note: record.note.clone(),
+        status: record.status.clone(),
+        status_label: status_label.to_string(),
+        created_label: format_received_label(record.created_at, now, tz),
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PortalAppointmentDto {
+    pub id: Uuid,
+    pub service: String,
+    pub service_slug: Option<String>,
+    pub carer: String,
+    pub starts_at: DateTime<Utc>,
+    pub weekday: String,
+    pub day_short: String,
+    pub date_label: String,
+    pub short_date: String,
+    pub time: String,
+    pub duration: String,
+    pub duration_minutes: i32,
+    pub suburb: String,
+    pub status: String,
+    pub status_label: String,
+    pub can_request_change: bool,
+    pub pending_request: Option<PortalChangeRequestDto>,
+}
+
+pub fn portal_appointment_dto(
+    record: PortalAppointmentRecord,
+    tz: Tz,
+    now: DateTime<Utc>,
+) -> PortalAppointmentDto {
+    let local = record.starts_at.with_timezone(&tz);
+    let status_label = AppointmentStatus::from_db(&record.status)
+        .map(|status| status.label().to_string())
+        .unwrap_or_else(|| record.status.clone());
+    let pending_request = record
+        .pending_request()
+        .map(|request| portal_change_request_dto(&request, tz, now));
+    let can_request_change = matches!(record.status.as_str(), "pending" | "confirmed")
+        && record.starts_at > now
+        && pending_request.is_none();
+    PortalAppointmentDto {
+        id: record.id,
+        service: record.service,
+        service_slug: record.service_slug,
+        carer: record.carer,
+        starts_at: record.starts_at,
+        weekday: local.format("%A").to_string(),
+        day_short: local.format("%a").to_string(),
+        date_label: local.format("%-d %B %Y").to_string(),
+        short_date: local.format("%-d %b").to_string(),
+        time: format_time_label(record.starts_at, tz),
+        duration: format_duration_label(record.duration_minutes),
+        duration_minutes: record.duration_minutes,
+        suburb: record.suburb,
+        status: record.status,
+        status_label,
+        can_request_change,
+        pending_request,
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PortalServiceDto {
+    pub slug: String,
+    pub title: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PortalDashboardResponse {
+    pub contact: PortalContactDto,
+    pub upcoming: Vec<PortalAppointmentDto>,
+    pub past: Vec<PortalAppointmentDto>,
+    pub services: Vec<PortalServiceDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PortalBookingResponse {
+    pub appointment: PortalAppointmentDto,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PortalChangeRequestResponse {
+    pub request: PortalChangeRequestDto,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PortalContactResponse {
+    pub contact: PortalContactDto,
+    pub message: String,
 }

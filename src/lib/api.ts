@@ -1,5 +1,6 @@
 import type {
   AdminAppointment,
+  AdminCarer,
   AdminClient,
   AdminMessage,
   AdminNotification,
@@ -56,7 +57,7 @@ interface ErrorEnvelope {
   };
 }
 
-async function apiRequest<T>(
+export async function apiRequest<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
@@ -219,6 +220,7 @@ interface AppointmentDto {
   client_id: string | null;
   client: string;
   client_email: string | null;
+  client_phone: string | null;
   carer: string;
   service: string;
   service_slug: string | null;
@@ -234,6 +236,18 @@ interface AppointmentDto {
   status: string;
   status_label: string;
   notes: string | null;
+  source: string;
+  pending_change_request: AdminPendingChangeRequestDto | null;
+}
+
+export interface AdminPendingChangeRequestDto {
+  id: string;
+  kind: string;
+  kind_label: string;
+  preferred_date_label: string | null;
+  preferred_time_label: string | null;
+  note: string;
+  created_label: string;
 }
 
 const APPOINTMENT_STATUS_BY_CODE: Record<
@@ -278,11 +292,33 @@ function mapAppointment(raw: AppointmentDto): AdminAppointment {
     time: raw.time,
     duration: raw.duration,
     client: raw.client,
+    clientEmail: raw.client_email,
+    clientPhone: raw.client_phone,
     suburb: raw.suburb,
     service: raw.service,
     carer: raw.carer,
     status: mappedStatus.status,
     statusCode: mappedStatus.code,
+    notes: raw.notes,
+    source:
+      raw.source === "public"
+        ? "public"
+        : raw.source === "portal"
+          ? "portal"
+          : "admin",
+    pendingChangeRequest: raw.pending_change_request
+      ? {
+          id: raw.pending_change_request.id,
+          kind: raw.pending_change_request.kind,
+          kindLabel: raw.pending_change_request.kind_label,
+          preferredDateLabel:
+            raw.pending_change_request.preferred_date_label,
+          preferredTimeLabel:
+            raw.pending_change_request.preferred_time_label,
+          note: raw.pending_change_request.note,
+          createdLabel: raw.pending_change_request.created_label,
+        }
+      : null,
   };
 }
 
@@ -830,12 +866,21 @@ export interface AppointmentListResult {
   weekLabel: string;
 }
 
-export async function listAppointments(): Promise<AppointmentListResult> {
+export async function listAppointments(range?: {
+  from?: string;
+  to?: string;
+  status?: AppointmentStatusCode;
+}): Promise<AppointmentListResult> {
+  const params = new URLSearchParams();
+  if (range?.from) params.set("from", range.from);
+  if (range?.to) params.set("to", range.to);
+  if (range?.status) params.set("status", range.status);
+  const query = params.toString();
   const raw = await apiRequest<{
     appointments: AppointmentDto[];
     days: AppointmentDayDto[];
     week_label: string;
-  }>("/admin/appointments");
+  }>(`/admin/appointments${query ? `?${query}` : ""}`);
   return {
     appointments: raw.appointments.map(mapAppointment),
     days: raw.days.map(mapAppointmentDay),
@@ -853,6 +898,27 @@ export async function confirmAppointment(
     method: "PATCH",
     body: JSON.stringify({ status: "confirmed" }),
   });
+  return {
+    appointment: mapAppointment(raw.appointment),
+    emailQueued: raw.email_queued,
+  };
+}
+
+export async function resolveAppointmentChangeRequest(
+  appointmentId: string,
+  requestId: string,
+  action: "approve" | "decline",
+): Promise<{ appointment: AdminAppointment; emailQueued: boolean }> {
+  const raw = await apiRequest<{
+    appointment: AppointmentDto;
+    email_queued: boolean;
+  }>(
+    `/admin/appointments/${encodeURIComponent(appointmentId)}/change-requests/${encodeURIComponent(requestId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ action }),
+    },
+  );
   return {
     appointment: mapAppointment(raw.appointment),
     emailQueued: raw.email_queued,
@@ -973,6 +1039,85 @@ export async function listClients(): Promise<ClientListResult> {
       onHold: raw.counts.on_hold,
     },
   };
+}
+
+// ---------- Team (carers & support workers) ----------
+
+interface AdminCarerDto {
+  id: string;
+  name: string;
+  role: string;
+  is_active: boolean;
+  active_clients: number;
+  upcoming_visits: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapAdminCarer(raw: AdminCarerDto): AdminCarer {
+  return {
+    id: raw.id,
+    name: raw.name,
+    role: raw.role,
+    isActive: raw.is_active,
+    activeClients: raw.active_clients,
+    upcomingVisits: raw.upcoming_visits,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+  };
+}
+
+export interface AdminCarersResult {
+  carers: AdminCarer[];
+}
+
+export async function listAdminCarers(): Promise<AdminCarersResult> {
+  const raw = await apiRequest<{ carers: AdminCarerDto[] }>("/admin/carers");
+  return {
+    carers: raw.carers.map(mapAdminCarer),
+  };
+}
+
+export interface CarerPayload {
+  name: string;
+  role: string;
+}
+
+export async function createCarer(input: CarerPayload): Promise<AdminCarer> {
+  const raw = await apiRequest<{ carer: AdminCarerDto }>("/admin/carers", {
+    method: "POST",
+    body: JSON.stringify({
+      name: input.name,
+      role: input.role,
+    }),
+  });
+  return mapAdminCarer(raw.carer);
+}
+
+export interface UpdateCarerPayload {
+  name?: string;
+  role?: string;
+  isActive?: boolean;
+}
+
+export async function updateCarer(
+  id: string,
+  input: UpdateCarerPayload,
+): Promise<AdminCarer> {
+  const raw = await apiRequest<{ carer: AdminCarerDto }>(
+    `/admin/carers/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.role !== undefined ? { role: input.role } : {}),
+        ...(input.isActive !== undefined
+          ? { is_active: input.isActive }
+          : {}),
+      }),
+    },
+  );
+  return mapAdminCarer(raw.carer);
 }
 
 // ---------- Services & content ----------
@@ -1213,6 +1358,67 @@ export async function submitPublicReferral(
     reference: raw.reference,
     status: raw.status,
     emailQueued: raw.email_queued,
+    message: raw.message,
+  };
+}
+
+export interface PublicAppointmentPayload {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  service: string;
+  date: string;
+  time: string;
+  durationMinutes: number;
+  notes?: string;
+}
+
+export interface PublicAppointmentResult {
+  id: string;
+  status: string;
+  statusLabel: string;
+  emailQueued: boolean;
+  dateLabel: string;
+  timeLabel: string;
+  durationLabel: string;
+  message: string;
+}
+
+export async function submitPublicAppointment(
+  input: PublicAppointmentPayload,
+): Promise<PublicAppointmentResult> {
+  const raw = await apiRequest<{
+    id: string;
+    status: string;
+    status_label: string;
+    email_queued: boolean;
+    date_label: string;
+    time_label: string;
+    duration_label: string;
+    message: string;
+  }>("/public/appointments", {
+    method: "POST",
+    body: JSON.stringify({
+      first_name: input.firstName,
+      last_name: input.lastName,
+      email: input.email,
+      phone: input.phone,
+      service: input.service,
+      date: input.date,
+      time: input.time,
+      duration_minutes: input.durationMinutes,
+      notes: input.notes?.trim() || null,
+    }),
+  });
+  return {
+    id: raw.id,
+    status: raw.status,
+    statusLabel: raw.status_label,
+    emailQueued: raw.email_queued,
+    dateLabel: raw.date_label,
+    timeLabel: raw.time_label,
+    durationLabel: raw.duration_label,
     message: raw.message,
   };
 }

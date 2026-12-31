@@ -1,4 +1,5 @@
 use crate::application::auth::{self, StaffUser};
+use crate::application::portal::{self, ClientAccount};
 use crate::error::AppError;
 use crate::state::AppState;
 use axum::extract::{FromRequest, FromRequestParts, Request};
@@ -54,6 +55,24 @@ impl FromRequestParts<AppState> for AuthStaff {
             .ok_or_else(|| AppError::unauthorized("Please sign in to continue."))?;
         let user = auth::get_session(&state.pool, &token).await?;
         Ok(AuthStaff(user))
+    }
+}
+
+/// Authenticated client portal account. This extractor reads only the client
+/// session cookie; staff sessions never satisfy portal endpoints.
+pub struct AuthClient(pub ClientAccount);
+
+impl FromRequestParts<AppState> for AuthClient {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let token = cookie_value(&parts.headers, &state.config.client_session_cookie_name)
+            .ok_or_else(|| AppError::unauthorized("Please sign in to continue."))?;
+        let account = portal::get_session(&state.pool, &token).await?;
+        Ok(AuthClient(account))
     }
 }
 

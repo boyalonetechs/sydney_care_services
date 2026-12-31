@@ -83,3 +83,33 @@
     animation: admin-rise-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }
+
+@keyframes portal-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes portal-rise-in {
+  from {
+    transform: translateY(12px) scale(0.985);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .portal-fade-in {
+    animation: portal-fade-in 0.18s ease-out both;
+  }
+
+  .portal-rise-in {
+    animation: portal-rise-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}

@@ -55,13 +55,13 @@ Explicitly excluded for now:
 | Database | PostgreSQL |
 | Data access | SQLx (async, compile-time/runtime checked queries, migrations) |
 | Auth | Argon2id password hashing + opaque server-side sessions in Postgres |
-| Email delivery | SMTP via `lettre` (Mailpit locally, any SMTP provider in production) |
+| Email delivery | Resend HTTP API via transactional outbox worker |
 | Templating | Askama or MiniJinja (HTML + plain-text email templates) |
 | Validation | `validator` or `garde` on request DTOs |
 | Errors | `thiserror` in domain/infrastructure, consistent JSON envelope |
 | Observability | `tracing`, `tracing-subscriber`, request IDs |
 | Testing | `cargo test`, `sqlx::test`, Tower `oneshot` API tests |
-| Local infrastructure | Docker Compose (PostgreSQL + Mailpit) |
+| Local infrastructure | Docker Compose (PostgreSQL) |
 
 Environment notes:
 
@@ -132,7 +132,7 @@ Add the backend as a sibling directory to the existing Next.js project:
 │   │   │   │   └── outbox_repo.rs
 │   │   │   ├── email/
 │   │   │   │   ├── mod.rs
-│   │   │   │   ├── sender.rs       # EmailSender trait + SMTP adapter
+│   │   │   │   ├── sender.rs       # EmailSender trait + Resend adapter
 │   │   │   │   ├── capturing.rs    # In-memory sender for tests
 │   │   │   │   └── templates/      # HTML + text templates
 │   │   │   ├── password.rs
@@ -170,7 +170,7 @@ api ──► application ──► domain
 
 - `domain` is pure Rust: entities, enums, business rules. No SQLx, no Axum.
 - `application` orchestrates use cases and declares repository/email traits (`ports`). It owns transaction boundaries.
-- `infrastructure` implements traits with PostgreSQL, SMTP, password hashing, and clock.
+- `infrastructure` implements traits with PostgreSQL, Resend email, password hashing, and clock.
 - `api` is thin: extract/validate DTOs, call services, map errors to HTTP. No SQL in handlers.
 
 ### 4.1 Domain layer
@@ -243,7 +243,7 @@ create_referral:
 - Sessions: 256-bit random token in `HttpOnly`, `Secure` (prod), `SameSite=Lax` cookie; SHA-256 hash stored in `staff_sessions` with expiry and revoked timestamp on logout.
 - Clock abstraction for deterministic tests.
 - Outbox dispatcher (separate binary) using `FOR UPDATE SKIP LOCKED`.
-- SMTP sender via `lettre` with connection timeout and TLS.
+- Resend sender via HTTP API with timeout, error reporting and local address validation.
 
 ### 4.4 API layer
 
@@ -596,7 +596,7 @@ Inbound replies go to `EMAIL_REPLY_TO`; inbound parsing is out of scope.
 - Separate worker binary polls queued rows with `FOR UPDATE SKIP LOCKED`.
 - On success: mark `sent` with timestamp.
 - On failure: increment `attempts`, store error, schedule `next_attempt_at` with exponential backoff (e.g. 30s, 2m, 10m, 30m, 2h); mark `failed` after `max_attempts`.
-- At-least-once semantics; crash between SMTP send and DB update can duplicate an email. Documented trade-off.
+- At-least-once semantics; crash between provider send and DB update can duplicate an email. Documented trade-off.
 
 ### 7.3 Rendering and content
 
@@ -608,7 +608,7 @@ Inbound replies go to `EMAIL_REPLY_TO`; inbound parsing is out of scope.
 
 ### 7.4 Development and operations
 
-- Mailpit in Docker Compose captures all dev email; web UI at `http://localhost:8025`.
+- Resend delivers all email through the outbox worker; integration tests use `CapturingSender` so no live email is sent.
 - Integration tests use `CapturingSender` and assert queued/sent messages.
 - Production requires SPF, DKIM, and DMARC on the sending domain.
 - Logs record recipient hash/ID and template key, not full message bodies.
@@ -641,7 +641,7 @@ EMAIL_FROM_NAME=Sydney Care Services
 EMAIL_FROM_ADDRESS=no-reply@sydneycare.local
 EMAIL_REPLY_TO=hello@sydneycare.local
 STAFF_NOTIFICATION_EMAIL=hello@sydneycare.local
-SMTP_URL=smtp://localhost:1025
+RESEND_API_KEY=re_xxxxxxxxx
 EMAIL_WORKER_POLL_SECONDS=5
 EMAIL_MAX_ATTEMPTS=5
 ```
@@ -672,7 +672,7 @@ API_INTERNAL_URL=http://localhost:8080
 ### Phase 1 — Foundation
 
 - Create `backend/` crate, config, tracing, error envelope, health routes.
-- Docker Compose with PostgreSQL + Mailpit.
+- Docker Compose with PostgreSQL.
 - SQLx migrations runner and initial schema.
 - Seed binary porting current mock data (services, carers, clients, referrals, appointments, blog posts, notifications) with email fields added.
 
@@ -694,7 +694,7 @@ API_INTERNAL_URL=http://localhost:8080
 
 ### Phase 5 — Email worker
 
-- Worker binary, templates, SMTP sender, Mailpit verification.
+- Worker binary, templates, Resend sender, capturing-sender tests.
 - Retry/backoff tests, capturing-sender integration tests.
 
 ### Phase 6 — Frontend wiring
@@ -733,13 +733,13 @@ API_INTERNAL_URL=http://localhost:8080
 - Public endpoints rate-limited; inputs validated and length-capped.
 - CORS allowlist; same-origin proxy recommended.
 - Avoid sensitive care details in email; minimize PII in logs.
-- Database credentials and SMTP secrets only from environment.
+- Database credentials and Resend/mail secrets only from environment.
 - Backups and retention policy defined before production launch.
 - Australian privacy obligations apply to client/referral data; collect only necessary fields.
 
 ## 13. Open Decisions
 
 - Hosted PostgreSQL: local Docker vs Neon for staging/production.
-- Production email provider/domain (SMTP credentials + SPF/DKIM/DMARC setup).
+- Production Resend verified domain (SPF/DKIM/DMARC setup).
 - Whether reply composer is included in the first frontend wiring pass or after admin parity.
 - Whether public services/blog pages move to API data immediately or stay static until content editing is built.

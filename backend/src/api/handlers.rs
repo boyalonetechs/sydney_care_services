@@ -2,6 +2,7 @@ use crate::api::dto::*;
 use crate::api::extractors::{cookie_value, ApiJson, AuthStaff};
 use crate::application::appointments;
 use crate::application::auth;
+use crate::application::carers;
 use crate::application::catalog;
 use crate::application::clients;
 use crate::application::content;
@@ -263,6 +264,15 @@ pub async fn submit_public_referral(
             email_queued: result.email_queued,
             message: message.to_string(),
         }),
+    ))
+}
+
+pub async fn submit_public_appointment() -> Result<(), AppError> {
+    // Appointment booking is only available to signed-in client portal
+    // accounts. Keep this endpoint explicit so older clients receive a clear
+    // instruction instead of a route error.
+    Err(AppError::forbidden(
+        "Please create a client portal account or sign in to book an appointment.",
     ))
 }
 
@@ -566,6 +576,32 @@ pub async fn list_appointments(
     }))
 }
 
+pub async fn resolve_appointment_change_request(
+    State(state): State<AppState>,
+    AuthStaff(user): AuthStaff,
+    Path((identifier, request_id)): Path<(String, String)>,
+    ApiJson(payload): ApiJson<ResolveChangeRequestRequest>,
+) -> Result<Json<AppointmentResponse>, AppError> {
+    let appointment_id =
+        Uuid::parse_str(&identifier).map_err(|_| AppError::not_found("Appointment not found."))?;
+    let request_id = Uuid::parse_str(&request_id)
+        .map_err(|_| AppError::not_found("Change request not found."))?;
+    let (appointment, email_queued) = appointments::resolve_change_request(
+        &state.pool,
+        &state.config,
+        appointment_id,
+        request_id,
+        &payload.action,
+        &user,
+    )
+    .await?;
+    let tz = state.config.app_timezone;
+    Ok(Json(AppointmentResponse {
+        appointment: appointment_dto(appointment, tz),
+        email_queued,
+    }))
+}
+
 pub async fn update_appointment_status(
     State(state): State<AppState>,
     AuthStaff(user): AuthStaff,
@@ -709,6 +745,62 @@ pub async fn list_admin_services(
         scheduled_minutes_total,
         total_services,
         week_label,
+    }))
+}
+
+// ---------- Admin: team (carers & support workers) ----------
+
+pub async fn list_carers(
+    State(state): State<AppState>,
+    _auth: AuthStaff,
+) -> Result<Json<AdminCarersResponse>, AppError> {
+    let carers = carers::list(&state.pool).await?;
+    Ok(Json(AdminCarersResponse {
+        carers: carers.into_iter().map(AdminCarerDto::from).collect(),
+    }))
+}
+
+pub async fn create_carer(
+    State(state): State<AppState>,
+    _auth: AuthStaff,
+    ApiJson(payload): ApiJson<CreateCarerRequest>,
+) -> Result<(StatusCode, Json<AdminCarerResponse>), AppError> {
+    let carer = carers::create(
+        &state.pool,
+        carers::CarerInput {
+            name: payload.name,
+            role: payload.role,
+        },
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(AdminCarerResponse {
+            carer: carer.into(),
+        }),
+    ))
+}
+
+pub async fn update_carer(
+    State(state): State<AppState>,
+    _auth: AuthStaff,
+    Path(identifier): Path<String>,
+    ApiJson(payload): ApiJson<UpdateCarerRequest>,
+) -> Result<Json<AdminCarerResponse>, AppError> {
+    let id = Uuid::parse_str(identifier.trim())
+        .map_err(|_| AppError::not_found("Team member not found."))?;
+    let carer = carers::update(
+        &state.pool,
+        id,
+        carers::UpdateCarerInput {
+            name: payload.name,
+            role: payload.role,
+            is_active: payload.is_active,
+        },
+    )
+    .await?;
+    Ok(Json(AdminCarerResponse {
+        carer: carer.into(),
     }))
 }
 

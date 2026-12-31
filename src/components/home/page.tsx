@@ -55,10 +55,10 @@ export default function HeroPage() {
                 </Link>
 
                 <Link
-                  href="/contact"
+                  href="/portal/signup"
                   className="inline-flex items-center gap-3 bg-transparent hover:bg-brand-dark/5 text-brand-dark border border-brand-dark/50 text-[14px] font-medium pl-5 pr-3 py-3 rounded-lg transition-colors"
                 >
-                  <span>Make An Enquiry</span>
+                  <span>Book an appointment</span>
                   <span className="w-5 h-5 rounded bg-brand-dark text-white flex items-center justify-center">
                     <CareHeartIcon className="w-3 h-3" />
                   </span>

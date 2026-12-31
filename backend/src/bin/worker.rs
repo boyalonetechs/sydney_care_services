@@ -1,6 +1,7 @@
 use anyhow::Result;
 use std::time::Duration;
-use sydney_care_backend::config::{load_dotenv, Config, EmailProvider};
+use sydney_care_backend::application::portal;
+use sydney_care_backend::config::{load_dotenv, Config};
 use sydney_care_backend::infrastructure::connect_with_retry;
 use sydney_care_backend::infrastructure::email::{dispatch_pending, sender_from_config};
 use sydney_care_backend::{init_tracing, run_migrations};
@@ -17,19 +18,23 @@ async fn main() -> Result<()> {
     if config.run_migrations {
         run_migrations(&pool).await?;
     }
-    let delivery = match config.email_provider {
-        EmailProvider::Resend => "resend api".to_string(),
-        EmailProvider::Smtp => format!("smtp://{}:{}", config.smtp_host, config.smtp_port),
-    };
-
     tracing::info!(
         poll_seconds = poll.as_secs(),
-        provider = config.email_provider.as_str(),
-        delivery = %delivery,
+        provider = "resend",
+        delivery = "resend api",
         "sydney-care-worker started"
     );
 
     loop {
+        match portal::enqueue_due_appointment_reminders(&pool, &config).await {
+            Ok(count) if count > 0 => {
+                tracing::info!(count, "appointment reminders queued");
+            }
+            Ok(_) => {}
+            Err(err) => {
+                tracing::error!(error = ?err, "appointment reminder queue error");
+            }
+        }
         match dispatch_pending(&pool, sender.as_ref(), &config, 25).await {
             Ok(report) if report.processed > 0 => {
                 tracing::info!(

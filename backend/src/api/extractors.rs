@@ -1,5 +1,6 @@
 use crate::application::auth::{self, StaffUser};
 use crate::application::portal::{self, ClientAccount};
+use crate::application::team::{self, TeamMember};
 use crate::error::AppError;
 use crate::state::AppState;
 use axum::extract::{FromRequest, FromRequestParts, Request};
@@ -73,6 +74,26 @@ impl FromRequestParts<AppState> for AuthClient {
             .ok_or_else(|| AppError::unauthorized("Please sign in to continue."))?;
         let account = portal::get_session(&state.pool, &token).await?;
         Ok(AuthClient(account))
+    }
+}
+
+/// Authenticated team member. This extractor reads only the separate team
+/// session cookie; staff and client portal sessions never satisfy team routes.
+pub struct AuthTeam(pub TeamMember);
+
+impl FromRequestParts<AppState> for AuthTeam {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let token = cookie_value(&parts.headers, &state.config.team_session_cookie_name)
+            .ok_or_else(|| {
+                AppError::unauthorized("Please sign in to continue.")
+            })?;
+        let member = team::get_session(&state.pool, &token).await?;
+        Ok(AuthTeam(member))
     }
 }
 

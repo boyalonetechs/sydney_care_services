@@ -10,10 +10,10 @@ const NAV_ITEMS = [
   { key: "services", label: "Services", href: "/services" },
   { key: "team", label: "Team", href: "/team" },
   { key: "blog", label: "Blog", href: "/blog" },
-  { key: "portal", label: "Client Portal", href: "/portal" },
+  { key: "contact", label: "Contact Us", href: "/contact" },
 ] as const;
 
-export type NavKey = (typeof NAV_ITEMS)[number]["key"] | "contact";
+export type NavKey = (typeof NAV_ITEMS)[number]["key"];
 
 interface NavbarProps {
   active?: NavKey | null;
@@ -74,15 +74,14 @@ export default function Navbar({ active = "home" }: NavbarProps) {
 
         <div className="flex items-center gap-2">
           <Link
-            href="/contact"
+            href="/portal"
             className="hidden items-center gap-2.5 rounded-lg bg-brand-dark py-2 pr-2.5 pl-4 text-[13.5px] font-medium text-white transition-colors hover:bg-brand-darkHover md:inline-flex"
           >
-            <span>Contact Us</span>
+            <span>Book Appointment</span>
             <span className="flex h-5 w-5 items-center justify-center rounded bg-white text-brand-dark">
               <CareHeartIcon className="w-3 h-3" />
             </span>
           </Link>
-
           <button
             type="button"
             onClick={() => setIsOpen((open) => !open)}
@@ -144,11 +143,11 @@ export default function Navbar({ active = "home" }: NavbarProps) {
             ))}
             <li>
               <Link
-                href="/contact"
+                href="/portal"
                 onClick={closeMenu}
                 className="mt-2 flex items-center justify-between rounded-lg bg-brand-dark px-4 py-3 text-[14px] font-medium text-white transition-colors hover:bg-brand-darkHover"
               >
-                <span>Contact Us</span>
+                <span>Book Appointment</span>
                 <span className="flex h-5 w-5 items-center justify-center rounded bg-white text-brand-dark">
                   <CareHeartIcon className="w-3 h-3" />
                 </span>

@@ -21,6 +21,10 @@ pub struct Config {
     pub client_session_ttl_hours: i64,
     pub client_verification_ttl_hours: i64,
     pub client_password_reset_ttl_minutes: i64,
+
+    pub team_session_cookie_name: String,
+    pub team_session_ttl_hours: i64,
+    pub team_invitation_ttl_hours: i64,
     pub appointment_reminders_enabled: bool,
     pub appointment_reminder_hours: i64,
 
@@ -99,6 +103,12 @@ impl Config {
         let client_password_reset_ttl_minutes = env_or("CLIENT_PASSWORD_RESET_TTL_MINUTES", "60")
             .parse::<i64>()
             .context("CLIENT_PASSWORD_RESET_TTL_MINUTES must be an integer")?;
+        let team_session_ttl_hours = env_or("TEAM_SESSION_TTL_HOURS", "24")
+            .parse::<i64>()
+            .context("TEAM_SESSION_TTL_HOURS must be an integer")?;
+        let team_invitation_ttl_hours = env_or("TEAM_INVITATION_TTL_HOURS", "72")
+            .parse::<i64>()
+            .context("TEAM_INVITATION_TTL_HOURS must be an integer")?;
         let appointment_reminder_hours = env_or("APPOINTMENT_REMINDER_HOURS", "24")
             .parse::<i64>()
             .context("APPOINTMENT_REMINDER_HOURS must be an integer")?;
@@ -134,6 +144,12 @@ impl Config {
                 "CLIENT_PASSWORD_RESET_TTL_MINUTES must be positive"
             ));
         }
+        if team_session_ttl_hours <= 0 {
+            return Err(anyhow!("TEAM_SESSION_TTL_HOURS must be positive"));
+        }
+        if team_invitation_ttl_hours <= 0 {
+            return Err(anyhow!("TEAM_INVITATION_TTL_HOURS must be positive"));
+        }
         if appointment_reminder_hours <= 0 {
             return Err(anyhow!("APPOINTMENT_REMINDER_HOURS must be positive"));
         }
@@ -160,6 +176,12 @@ impl Config {
             client_session_ttl_hours,
             client_verification_ttl_hours,
             client_password_reset_ttl_minutes,
+            team_session_cookie_name: env_or(
+                "TEAM_SESSION_COOKIE_NAME",
+                "sydney_team_session",
+            ),
+            team_session_ttl_hours,
+            team_invitation_ttl_hours,
             appointment_reminders_enabled: env_bool("APPOINTMENT_REMINDERS_ENABLED", false),
             appointment_reminder_hours,
 

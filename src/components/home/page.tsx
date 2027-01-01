@@ -53,9 +53,8 @@ export default function HeroPage() {
                     <CareHeartIcon className="w-3 h-3" />
                   </span>
                 </Link>
-
                 <Link
-                  href="/portal/signup"
+                  href="/portal"
                   className="inline-flex items-center gap-3 bg-transparent hover:bg-brand-dark/5 text-brand-dark border border-brand-dark/50 text-[14px] font-medium pl-5 pr-3 py-3 rounded-lg transition-colors"
                 >
                   <span>Book an appointment</span>

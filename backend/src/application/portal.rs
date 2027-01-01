@@ -1182,11 +1182,11 @@ pub async fn update_contact(
         );
     }
     if suburb.is_empty() {
-        errors.insert("suburb".to_string(), "Suburb is required.".to_string());
+        errors.insert("suburb".to_string(), "Location is required.".to_string());
     } else if suburb.chars().count() > 100 {
         errors.insert(
             "suburb".to_string(),
-            "Suburb must be 100 characters or fewer.".to_string(),
+            "Location must be 100 characters or fewer.".to_string(),
         );
     }
     if !errors.is_empty() {

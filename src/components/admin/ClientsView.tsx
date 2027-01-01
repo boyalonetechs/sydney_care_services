@@ -273,7 +273,7 @@ export default function ClientsView({ clients, counts }: ClientsViewProps) {
           <p className="mt-1 max-w-[320px] text-[12px] leading-relaxed text-admin-muted lg:text-[11px] xl:text-[12px]">
             {clients.length === 0
               ? "Clients appear here automatically once a referral is moved to Active."
-              : "Try a different name, suburb or service, or clear the filters to see the full directory."}
+              : "Try a different name, location or service, or clear the filters to see the full directory."}
           </p>
           {hasFilters && (
             <button

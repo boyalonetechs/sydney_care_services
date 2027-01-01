@@ -27,6 +27,7 @@ static DB_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 struct Fixture {
     client_id: Uuid,
+    carer_id: Uuid,
     pending_appointment_id: Uuid,
     confirmed_appointment_id: Uuid,
     completed_appointment_id: Uuid,
@@ -59,6 +60,9 @@ fn test_config(database_url: String) -> Config {
         client_session_ttl_hours: 24,
         client_verification_ttl_hours: 48,
         client_password_reset_ttl_minutes: 60,
+        team_session_cookie_name: "sydney_team_session".into(),
+        team_session_ttl_hours: 24,
+        team_invitation_ttl_hours: 72,
         appointment_reminders_enabled: false,
         appointment_reminder_hours: 24,
         cors_allowed_origins: vec!["http://localhost:3000".into()],
@@ -212,6 +216,7 @@ async fn insert_fixture(pool: &PgPool) -> Fixture {
 
     Fixture {
         client_id,
+        carer_id,
         pending_appointment_id,
         confirmed_appointment_id,
         completed_appointment_id,
@@ -905,11 +910,34 @@ async fn appointment_confirmation_and_admin_reads() {
         Some(json!({ "status": "Confirmed" })),
     )
     .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["carer_id"].is_string());
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!(
+            "/api/v1/admin/appointments/{}/status",
+            test.fixture.pending_appointment_id
+        ),
+        Some(&cookie),
+        Some(json!({
+            "status": "Confirmed",
+            "carer_id": test.fixture.carer_id.to_string()
+        })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "confirm failed: {body}");
     assert_eq!(body["appointment"]["status"], "confirmed");
     assert_eq!(body["appointment"]["status_label"], "Confirmed");
     assert_eq!(body["appointment"]["client"], "Alice Example");
+    assert_eq!(
+        body["appointment"]["carer_id"],
+        test.fixture.carer_id.to_string()
+    );
+    assert_eq!(body["appointment"]["carer"], "Ngozi Eze");
     assert_eq!(body["appointment"]["duration"], "1.5 hr");
+    assert_eq!(body["appointment"]["rejection_reason"], Value::Null);
     assert_eq!(body["email_queued"], true);
 
     let event_count: i64 =
@@ -944,7 +972,10 @@ async fn appointment_confirmation_and_admin_reads() {
             test.fixture.pending_appointment_id
         ),
         Some(&cookie),
-        Some(json!({ "status": "Confirmed" })),
+        Some(json!({
+            "status": "Confirmed",
+            "carer_id": test.fixture.carer_id.to_string()
+        })),
     )
     .await;
     assert_eq!(
@@ -961,7 +992,10 @@ async fn appointment_confirmation_and_admin_reads() {
             test.fixture.completed_appointment_id
         ),
         Some(&cookie),
-        Some(json!({ "status": "Confirmed" })),
+        Some(json!({
+            "status": "Confirmed",
+            "carer_id": test.fixture.carer_id.to_string()
+        })),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -978,7 +1012,10 @@ async fn appointment_confirmation_and_admin_reads() {
             test.fixture.confirmed_appointment_id
         ),
         Some(&cookie),
-        Some(json!({ "status": "Completed" })),
+        Some(json!({
+            "status": "Completed",
+            "carer_id": test.fixture.carer_id.to_string()
+        })),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -988,7 +1025,10 @@ async fn appointment_confirmation_and_admin_reads() {
         Method::PATCH,
         "/api/v1/admin/appointments/00000000-0000-7000-8000-000000000000/status",
         Some(&cookie),
-        Some(json!({ "status": "Confirmed" })),
+        Some(json!({
+            "status": "Confirmed",
+            "carer_id": test.fixture.carer_id.to_string()
+        })),
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -1276,6 +1316,23 @@ async fn appointment_create_options_and_validation() {
         Method::POST,
         "/api/v1/admin/appointments",
         Some(&cookie),
+        Some(json!({
+            "client_id": test.fixture.client_id,
+            "date": date,
+            "time": "16:00",
+            "duration_minutes": 60,
+            "status": "confirmed"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["carer_id"].is_string());
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/appointments",
+        Some(&cookie),
         Some(json!({ "client_id": "not-a-uuid", "date": "bad", "time": "25:00" })),
     )
     .await;
@@ -1283,6 +1340,409 @@ async fn appointment_create_options_and_validation() {
     assert!(body["error"]["fields"]["client_id"].is_string());
     assert!(body["error"]["fields"]["date"].is_string());
     assert!(body["error"]["fields"]["time"].is_string());
+}
+
+#[tokio::test]
+async fn appointment_list_returns_all_and_filters_by_date() {
+    let _guard = DB_LOCK.lock().await;
+    let test = setup().await;
+    let (cookie, _) = login(&test.app).await;
+    let tz = "Australia/Sydney".parse::<Tz>().unwrap();
+    let today = Utc::now().with_timezone(&tz).date_naive();
+    let future_date = (today + ChronoDuration::days(21))
+        .format("%Y-%m-%d")
+        .to_string();
+    let later_date = (today + ChronoDuration::days(22))
+        .format("%Y-%m-%d")
+        .to_string();
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/appointments",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["appointments"].as_array().unwrap().len(), 3);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/appointments",
+        Some(&cookie),
+        Some(json!({
+            "client_id": test.fixture.client_id,
+            "date": future_date,
+            "time": "15:00",
+            "duration_minutes": 60,
+            "status": "pending"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "create failed: {body}");
+    let future_id = body["appointment"]["id"].as_str().unwrap().to_string();
+
+    // With no date filters every appointment is returned, including visits
+    // outside the current week.
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/appointments",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["appointments"].as_array().unwrap().len(), 4);
+    assert!(body["appointments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["id"] == future_id));
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        &format!("/api/v1/admin/appointments?from={future_date}&to={future_date}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let filtered = body["appointments"].as_array().unwrap();
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0]["id"], future_id);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        &format!("/api/v1/admin/appointments?from={future_date}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["appointments"].as_array().unwrap().len(), 1);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        &format!("/api/v1/admin/appointments?from={later_date}&to={future_date}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["to"].is_string());
+}
+
+#[tokio::test]
+async fn appointment_rejection_and_carer_availability() {
+    let _guard = DB_LOCK.lock().await;
+    let test = setup().await;
+    let (cookie, _) = login(&test.app).await;
+    let tz = "Australia/Sydney".parse::<Tz>().unwrap();
+    let today = Utc::now().with_timezone(&tz).date_naive();
+    let monday = week_start(today);
+    let monday_date = monday.format("%Y-%m-%d").to_string();
+
+    let second_carer_id = Uuid::from_u128(0xcccc_cccc_cccc_7ccc_8ccc_0000_0000_0002);
+    sqlx::query(
+        "INSERT INTO carers (id, name, role, is_active) VALUES ($1, 'Liam Walsh', 'Support Worker', TRUE)",
+    )
+    .bind(second_carer_id)
+    .execute(&test.pool)
+    .await
+    .unwrap();
+    let inactive_carer_id = Uuid::from_u128(0xcccc_cccc_cccc_7ccc_8ccc_0000_0000_0003);
+    sqlx::query(
+        "INSERT INTO carers (id, name, role, is_active) VALUES ($1, 'Inactive Carer', 'Support Worker', FALSE)",
+    )
+    .bind(inactive_carer_id)
+    .execute(&test.pool)
+    .await
+    .unwrap();
+
+    // Inactive carers and overlapping bookings are rejected when scheduling.
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/appointments",
+        Some(&cookie),
+        Some(json!({
+            "client_id": test.fixture.client_id,
+            "carer_id": inactive_carer_id,
+            "date": monday_date,
+            "time": "11:00",
+            "duration_minutes": 60,
+            "status": "pending"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["carer_id"].is_string());
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/appointments",
+        Some(&cookie),
+        Some(json!({
+            "client_id": test.fixture.client_id,
+            "carer_id": test.fixture.carer_id,
+            "date": monday_date,
+            "time": "09:00",
+            "duration_minutes": 60,
+            "status": "pending"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["carer_id"]
+        .as_str()
+        .unwrap()
+        .contains("another visit"));
+
+    // Another carer is free at 09:30, so this pending visit can be created.
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/appointments",
+        Some(&cookie),
+        Some(json!({
+            "client_id": test.fixture.client_id,
+            "carer_id": second_carer_id,
+            "date": monday_date,
+            "time": "09:30",
+            "duration_minutes": 60,
+            "status": "pending"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "create failed: {body}");
+    let second_appointment_id = body["appointment"]["id"].as_str().unwrap().to_string();
+
+    // Confirming the fixture visit with the busy second carer must fail.
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!(
+            "/api/v1/admin/appointments/{}/status",
+            test.fixture.pending_appointment_id
+        ),
+        Some(&cookie),
+        Some(json!({
+            "status": "Confirmed",
+            "carer_id": second_carer_id
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["carer_id"]
+        .as_str()
+        .unwrap()
+        .contains("another visit"));
+
+    // Confirming with an available carer assigns them to the visit.
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!(
+            "/api/v1/admin/appointments/{}/status",
+            test.fixture.pending_appointment_id
+        ),
+        Some(&cookie),
+        Some(json!({
+            "status": "Confirmed",
+            "carer_id": test.fixture.carer_id
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "confirm failed: {body}");
+    assert_eq!(body["appointment"]["status"], "confirmed");
+    assert_eq!(
+        body["appointment"]["carer_id"],
+        test.fixture.carer_id.to_string()
+    );
+    assert_eq!(body["appointment"]["carer"], "Ngozi Eze");
+
+    // Only pending visits can be rejected, and a reason is required.
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!(
+            "/api/v1/admin/appointments/{}/reject",
+            test.fixture.confirmed_appointment_id
+        ),
+        Some(&cookie),
+        Some(json!({ "reason": "No capacity." })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(body["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("cannot be rejected"));
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/appointments/{second_appointment_id}/reject"),
+        Some(&cookie),
+        Some(json!({ "reason": "   " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["reason"].is_string());
+
+    let rejection_reason = "No suitable carer is available for this time.";
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/appointments/{second_appointment_id}/reject"),
+        Some(&cookie),
+        Some(json!({ "reason": rejection_reason })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "reject failed: {body}");
+    assert_eq!(body["appointment"]["status"], "cancelled");
+    assert_eq!(body["appointment"]["status_label"], "Cancelled");
+    assert_eq!(body["appointment"]["rejection_reason"], rejection_reason);
+    assert_eq!(body["appointment"]["carer"], "Liam Walsh");
+    assert_eq!(body["email_queued"], true);
+
+    let event_row: String = sqlx::query_scalar(
+        "SELECT event_type || ':' || from_status || ':' || to_status FROM appointment_events WHERE appointment_id = $1 ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(second_appointment_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(event_row, "rejected:pending:cancelled");
+
+    let notification_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM notifications WHERE related_type = 'appointment' AND related_id = $1 AND title = 'Appointment rejected'",
+    )
+    .bind(second_appointment_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(notification_count, 1);
+
+    let outbox_reason: Option<String> = sqlx::query_scalar(
+        "SELECT payload->>'reason' FROM email_outbox WHERE template_key = 'appointment_rejected' AND related_id = $1",
+    )
+    .bind(second_appointment_id.parse::<Uuid>().unwrap())
+    .fetch_optional(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(outbox_reason.as_deref(), Some(rejection_reason));
+
+    let audit_row: (String, Option<String>) = sqlx::query_as(
+        "SELECT event_type, metadata->>'reason' FROM client_audit_events WHERE event_type = 'appointment_rejected' AND metadata->>'appointment_id' = $1",
+    )
+    .bind(&second_appointment_id)
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(audit_row.0, "appointment_rejected");
+    assert_eq!(audit_row.1.as_deref(), Some(rejection_reason));
+
+    let (status, _, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/appointments/{second_appointment_id}/reject"),
+        Some(&cookie),
+        Some(json!({ "reason": "Again." })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/appointments?status=cancelled",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let cancelled = body["appointments"].as_array().unwrap();
+    assert_eq!(cancelled.len(), 1);
+    assert_eq!(cancelled[0]["id"], second_appointment_id);
+    assert_eq!(cancelled[0]["rejection_reason"], rejection_reason);
+}
+
+async fn team_invitation_token(pool: &PgPool, email: &str) -> String {
+    let payload: Value = sqlx::query_scalar(
+        r#"
+        SELECT payload FROM email_outbox
+        WHERE template_key = 'team_invitation' AND to_email = $1
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(email)
+    .fetch_one(pool)
+    .await
+    .expect("team invitation email should be queued");
+    let url = payload["invite_url"].as_str().unwrap();
+    url.split("token=").nth(1).unwrap().to_string()
+}
+
+#[tokio::test]
+async fn avatar_columns_are_bytea_for_admin_client_and_team() {
+    let _guard = DB_LOCK.lock().await;
+    let test = setup().await;
+
+    for table in ["staff_users", "client_accounts", "carers"] {
+        let data_type: Option<String> = sqlx::query_scalar(
+            r#"
+            SELECT data_type
+            FROM information_schema.columns
+            WHERE table_schema = current_schema()
+              AND table_name = $1
+              AND column_name = 'avatar'
+            "#,
+        )
+        .bind(table)
+        .fetch_optional(&test.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            data_type.as_deref(),
+            Some("bytea"),
+            "{table}.avatar must be a BYTEA column"
+        );
+    }
+
+    let bytes = vec![0_u8, 137, 80, 78, 71, 255];
+    sqlx::query("UPDATE staff_users SET avatar = $1")
+        .bind(&bytes)
+        .execute(&test.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE carers SET avatar = $1 WHERE id = $2")
+        .bind(&bytes)
+        .bind(test.fixture.carer_id)
+        .execute(&test.pool)
+        .await
+        .unwrap();
+    let stored_staff: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT avatar FROM staff_users LIMIT 1")
+            .fetch_one(&test.pool)
+            .await
+            .unwrap();
+    let stored_carer: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT avatar FROM carers WHERE id = $1")
+            .bind(test.fixture.carer_id)
+            .fetch_one(&test.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored_staff.as_deref(), Some(bytes.as_slice()));
+    assert_eq!(stored_carer.as_deref(), Some(bytes.as_slice()));
 }
 
 #[tokio::test]
@@ -1316,6 +1776,7 @@ async fn admin_carers_crud_validation_and_roster_availability() {
     assert_eq!(carers[0]["name"], "Ngozi Eze");
     assert_eq!(carers[0]["role"], "Registered Carer");
     assert_eq!(carers[0]["is_active"], true);
+    assert_eq!(carers[0]["invitation_status"], "accepted");
     assert_eq!(carers[0]["active_clients"], 1);
     assert!(carers[0]["upcoming_visits"].is_number());
     let existing_id = carers[0]["id"].as_str().unwrap().to_string();
@@ -1337,23 +1798,73 @@ async fn admin_carers_crud_validation_and_roster_availability() {
         Method::POST,
         "/api/v1/admin/carers",
         Some(&cookie),
-        Some(json!({ "name": "  Sophia   Nguyen  ", "role": "  Enrolled Nurse " })),
+        Some(json!({
+            "name": "Sophia Nguyen",
+            "role": "Enrolled Nurse"
+        })),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED, "create carer failed: {body}");
-    assert_eq!(body["carer"]["name"], "Sophia Nguyen");
-    assert_eq!(body["carer"]["role"], "Enrolled Nurse");
-    assert_eq!(body["carer"]["is_active"], true);
-    assert_eq!(body["carer"]["active_clients"], 0);
-    assert_eq!(body["carer"]["upcoming_visits"], 0);
-    let new_id = body["carer"]["id"].as_str().unwrap().to_string();
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["email"].is_string());
 
     let (status, body, _) = send(
         &test.app,
         Method::POST,
         "/api/v1/admin/carers",
         Some(&cookie),
-        Some(json!({ "name": "sophia nguyen", "role": "Support Worker" })),
+        Some(json!({
+            "name": "Sophia Nguyen",
+            "role": "Enrolled Nurse",
+            "email": "not-an-email"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["email"].is_string());
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/carers",
+        Some(&cookie),
+        Some(json!({
+            "name": "  Sophia   Nguyen  ",
+            "role": "  Enrolled Nurse ",
+            "email": "  Sophia.Nguyen@Example.com "
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "create carer failed: {body}");
+    assert_eq!(body["carer"]["name"], "Sophia Nguyen");
+    assert_eq!(body["carer"]["role"], "Enrolled Nurse");
+    assert_eq!(body["carer"]["email"], "sophia.nguyen@example.com");
+    assert_eq!(body["carer"]["is_active"], false);
+    assert_eq!(body["carer"]["invitation_status"], "pending");
+    assert!(body["carer"]["invited_at"].is_string());
+    assert!(body["carer"]["accepted_at"].is_null());
+    assert_eq!(body["carer"]["active_clients"], 0);
+    assert_eq!(body["carer"]["upcoming_visits"], 0);
+    assert_eq!(body["email_queued"], true);
+    let new_id = body["carer"]["id"].as_str().unwrap().to_string();
+
+    let invite_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM email_outbox WHERE template_key = 'team_invitation' AND to_email = 'sophia.nguyen@example.com' AND status = 'queued'",
+    )
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(invite_count, 1);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/carers",
+        Some(&cookie),
+        Some(json!({
+            "name": "sophia nguyen",
+            "role": "Support Worker",
+            "email": "other@example.com"
+        })),
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -1361,6 +1872,122 @@ async fn admin_carers_crud_validation_and_roster_availability() {
         .as_str()
         .unwrap()
         .contains("already exists"));
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/carers",
+        Some(&cookie),
+        Some(json!({
+            "name": "Another Person",
+            "role": "Support Worker",
+            "email": "SOPHIA.NGUYEN@example.com"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["email"]
+        .as_str()
+        .unwrap()
+        .contains("already exists"));
+
+    // Pending team members cannot be rostered until they accept the invitation.
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/appointments/options",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["carers"].as_array().unwrap().len(), 1);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/carers/{new_id}"),
+        Some(&cookie),
+        Some(json!({ "name": "Sophia Tran", "role": "Registered Nurse" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "update carer failed: {body}");
+    assert_eq!(body["carer"]["name"], "Sophia Tran");
+    assert_eq!(body["carer"]["role"], "Registered Nurse");
+    assert_eq!(body["carer"]["is_active"], false);
+    assert_eq!(body["carer"]["invitation_status"], "pending");
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/carers/{new_id}"),
+        Some(&cookie),
+        Some(json!({ "name": "NGOZI EZE" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["name"].is_string());
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/carers/{new_id}"),
+        Some(&cookie),
+        Some(json!({ "is_active": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(body["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("accept their invitation"));
+
+    let invitation_token = team_invitation_token(&test.pool, "sophia.nguyen@example.com").await;
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/accept",
+        None,
+        Some(json!({ "token": invitation_token, "password": "short" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["password"].is_string());
+
+    let (status, body, set_cookie) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/accept",
+        None,
+        Some(json!({
+            "token": invitation_token,
+            "password": "TeamMember!2026"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "accept invitation failed: {body}");
+    assert_eq!(body["user"]["name"], "Sophia Tran");
+    assert_eq!(body["user"]["email"], "sophia.nguyen@example.com");
+    assert!(
+        set_cookie.is_none(),
+        "accepting an invitation should not create a session before login"
+    );
+
+    let carer_row: (bool, String, Option<String>, Option<chrono::DateTime<Utc>>) = sqlx::query_as(
+        "SELECT is_active, invitation_status, password_hash, accepted_at FROM carers WHERE id = $1",
+    )
+    .bind(new_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert!(carer_row.0);
+    assert_eq!(carer_row.1, "accepted");
+    assert!(carer_row
+        .2
+        .as_deref()
+        .unwrap_or("")
+        .starts_with("$argon2"));
+    assert!(carer_row.3.is_some());
 
     let (status, body, _) = send(
         &test.app,
@@ -1377,29 +2004,6 @@ async fn admin_carers_crud_validation_and_roster_availability() {
         .unwrap()
         .iter()
         .any(|carer| carer["id"] == new_id));
-
-    let (status, body, _) = send(
-        &test.app,
-        Method::PATCH,
-        &format!("/api/v1/admin/carers/{new_id}"),
-        Some(&cookie),
-        Some(json!({ "name": "Sophia Tran", "role": "Registered Nurse" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "update carer failed: {body}");
-    assert_eq!(body["carer"]["name"], "Sophia Tran");
-    assert_eq!(body["carer"]["role"], "Registered Nurse");
-
-    let (status, body, _) = send(
-        &test.app,
-        Method::PATCH,
-        &format!("/api/v1/admin/carers/{new_id}"),
-        Some(&cookie),
-        Some(json!({ "name": "NGOZI EZE" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(body["error"]["fields"]["name"].is_string());
 
     let (status, body, _) = send(
         &test.app,
@@ -1527,6 +2131,518 @@ async fn admin_carers_crud_validation_and_roster_availability() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(body["error"]["message"].is_string());
+}
+
+#[tokio::test]
+async fn team_member_invitation_login_dashboard_and_admin_only_rejection() {
+    let _guard = DB_LOCK.lock().await;
+    let test = setup().await;
+    let (admin_cookie, _) = login(&test.app).await;
+    let email = "team.member@example.com";
+    let password = "TeamMember!2026";
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/carers",
+        Some(&admin_cookie),
+        Some(json!({
+            "name": "Jordan Lee",
+            "role": "Support Worker",
+            "email": email
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "create team member failed: {body}");
+    let carer_id = body["carer"]["id"].as_str().unwrap().to_string();
+    assert_eq!(body["email_queued"], true);
+
+    // Resending invalidates the earlier invitation token.
+    let first_token = team_invitation_token(&test.pool, email).await;
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        &format!("/api/v1/admin/carers/{carer_id}/invite"),
+        Some(&admin_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "resend invitation failed: {body}");
+    assert_eq!(body["email_queued"], true);
+    assert_eq!(body["carer"]["invitation_status"], "pending");
+    let second_token = team_invitation_token(&test.pool, email).await;
+    assert_ne!(first_token, second_token);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/accept",
+        None,
+        Some(json!({ "token": first_token, "password": password })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("invalid or has expired"));
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/accept",
+        None,
+        Some(json!({ "token": second_token, "password": "short" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["password"].is_string());
+
+    let (status, body, set_cookie) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/accept",
+        None,
+        Some(json!({ "token": second_token, "password": password })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "accept invitation failed: {body}");
+    assert_eq!(body["user"]["name"], "Jordan Lee");
+    assert_eq!(body["user"]["first_name"], "Jordan");
+    assert_eq!(body["user"]["email"], email);
+    assert!(set_cookie.is_none());
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/accept",
+        None,
+        Some(json!({ "token": second_token, "password": password })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "token reuse: {body}");
+
+    let member_row: (Option<String>, bool, String, Option<chrono::DateTime<Utc>>) = sqlx::query_as(
+        "SELECT password_hash, is_active, invitation_status, accepted_at FROM carers WHERE id = $1",
+    )
+    .bind(carer_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert!(member_row
+        .0
+        .as_deref()
+        .unwrap_or("")
+        .starts_with("$argon2"));
+    assert!(member_row.1);
+    assert_eq!(member_row.2, "accepted");
+    assert!(member_row.3.is_some());
+    let unused_tokens: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM team_action_tokens WHERE carer_id = $1 AND purpose = 'invitation' AND used_at IS NULL",
+    )
+    .bind(carer_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(unused_tokens, 0);
+    let accepted_audit: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM team_audit_events WHERE carer_id = $1 AND event_type = 'invitation_accepted'",
+    )
+    .bind(carer_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(accepted_audit, 1);
+
+    // Login failures stay generic.
+    let (status, wrong_body, wrong_cookie) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/login",
+        None,
+        Some(json!({ "email": email, "password": "WrongPass!2026" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(wrong_body["error"]["message"], "Invalid email or password.");
+    assert!(wrong_cookie.is_none());
+
+    let (status, body, set_cookie) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/login",
+        None,
+        Some(json!({ "email": "TEAM.MEMBER@example.com", "password": password })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "team login failed: {body}");
+    assert_eq!(body["user"]["email"], email);
+    assert_eq!(body["user"]["role"], "Support Worker");
+    let set_cookie = set_cookie.expect("team login should set a session cookie");
+    assert!(set_cookie.contains("sydney_team_session="));
+    assert!(set_cookie.contains("HttpOnly"));
+    assert!(set_cookie.contains("SameSite=Lax"));
+    assert!(set_cookie.contains("Path=/"));
+    let team_cookie = cookie_pair(&set_cookie);
+
+    // Team, staff, and client sessions remain isolated.
+    let (status, _, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/carers",
+        Some(&team_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/team/dashboard",
+        Some(&admin_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/portal/dashboard",
+        Some(&team_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, me_body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/team/auth/me",
+        Some(&team_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me_body["user"]["id"], carer_id);
+
+    // Create two upcoming visits assigned to the new team member.
+    let tz = "Australia/Sydney".parse::<Tz>().unwrap();
+    let today = Utc::now().with_timezone(&tz).date_naive();
+    let accept_date = (today + ChronoDuration::days(10))
+        .format("%Y-%m-%d")
+        .to_string();
+    let reject_date = (today + ChronoDuration::days(11))
+        .format("%Y-%m-%d")
+        .to_string();
+    let service_id = body_service_id(&test.app, &admin_cookie).await;
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/appointments",
+        Some(&admin_cookie),
+        Some(json!({
+            "client_id": test.fixture.client_id,
+            "carer_id": carer_id,
+            "service_id": service_id,
+            "date": accept_date,
+            "time": "10:00",
+            "duration_minutes": 60,
+            "status": "pending"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "create visit failed: {body}");
+    let accepted_id = body["appointment"]["id"].as_str().unwrap().to_string();
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/appointments",
+        Some(&admin_cookie),
+        Some(json!({
+            "client_id": test.fixture.client_id,
+            "carer_id": carer_id,
+            "service_id": service_id,
+            "date": reject_date,
+            "time": "10:00",
+            "duration_minutes": 60,
+            "status": "pending"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "create visit failed: {body}");
+    let rejected_id = body["appointment"]["id"].as_str().unwrap().to_string();
+
+    let (status, dashboard, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/team/dashboard",
+        Some(&team_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "team dashboard failed: {dashboard}");
+    let pending = dashboard["pending"].as_array().unwrap();
+    assert_eq!(pending.len(), 2);
+    assert!(dashboard["upcoming"].as_array().unwrap().is_empty());
+    let pending_visit = pending
+        .iter()
+        .find(|entry| entry["id"] == accepted_id)
+        .expect("accepted visit should be pending in team dashboard");
+    assert_eq!(pending_visit["client"], "Alice Example");
+    assert_eq!(pending_visit["service"], "Personal Care Assistance");
+    assert_eq!(pending_visit["status"], "pending");
+    assert_eq!(pending_visit["can_respond"], true);
+    assert_eq!(pending_visit["suburb"], "Randwick");
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        &format!("/api/v1/team/appointments/{accepted_id}/accept"),
+        Some(&team_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "team accept failed: {body}");
+    assert_eq!(body["appointment"]["status"], "confirmed");
+    assert_eq!(body["appointment"]["can_respond"], false);
+    assert_eq!(body["email_queued"], true);
+    let confirmed_email_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM email_outbox WHERE template_key = 'appointment_confirmed' AND related_id = $1",
+    )
+    .bind(accepted_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(confirmed_email_count, 1);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        &format!("/api/v1/team/appointments/{rejected_id}/reject"),
+        Some(&team_cookie),
+        Some(json!({ "reason": "   " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["reason"].is_string());
+
+    let rejection_reason = "I am unwell and cannot attend this visit.";
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        &format!("/api/v1/team/appointments/{rejected_id}/reject"),
+        Some(&team_cookie),
+        Some(json!({ "reason": rejection_reason })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "team reject failed: {body}");
+    assert_eq!(body["appointment"]["status"], "cancelled");
+    assert_eq!(body["email_queued"], true);
+
+    let stored: (String, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT status, rejection_reason, team_rejection_reason FROM appointments WHERE id = $1",
+    )
+    .bind(rejected_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(stored.0, "cancelled");
+    assert!(stored.1.is_none());
+    assert_eq!(stored.2.as_deref(), Some(rejection_reason));
+
+    // Admin dashboard DTO exposes the team member's reason.
+    let (status, admin_list, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/appointments?status=cancelled",
+        Some(&admin_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let admin_rejected = admin_list["appointments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == rejected_id)
+        .expect("admin list should include team rejection");
+    assert_eq!(admin_rejected["status"], "cancelled");
+    assert!(admin_rejected["rejection_reason"].is_null());
+    assert_eq!(
+        admin_rejected["team_rejection_reason"],
+        rejection_reason
+    );
+
+    // The client email and client audit trail stay neutral; admin audit keeps
+    // the reason for follow-up.
+    let cancelled_payload: Value = sqlx::query_scalar(
+        "SELECT payload FROM email_outbox WHERE template_key = 'appointment_cancelled_notice' AND related_id = $1",
+    )
+    .bind(rejected_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert!(cancelled_payload.get("reason").is_none());
+    assert!(!cancelled_payload.to_string().contains(rejection_reason));
+    let rendered_notice = sydney_care_backend::infrastructure::email::render_template(
+        "appointment_cancelled_notice",
+        &cancelled_payload,
+        &test.config,
+    )
+    .unwrap();
+    assert!(!rendered_notice.text.contains(rejection_reason));
+    assert!(!rendered_notice.html.contains(rejection_reason));
+
+    let client_audit_metadata: Value = sqlx::query_scalar(
+        r#"
+        SELECT metadata FROM client_audit_events
+        WHERE event_type = 'appointment_cancelled_by_team_member'
+          AND metadata->>'appointment_id' = $1
+        "#,
+    )
+    .bind(&rejected_id)
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert!(client_audit_metadata.get("reason").is_none());
+
+    let team_audit_reason: Option<String> = sqlx::query_scalar(
+        r#"
+        SELECT metadata->>'reason' FROM team_audit_events
+        WHERE carer_id = $1
+          AND event_type = 'appointment_rejected'
+          AND metadata->>'appointment_id' = $2
+        "#,
+    )
+    .bind(carer_id.parse::<Uuid>().unwrap())
+    .bind(&rejected_id)
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(team_audit_reason.as_deref(), Some(rejection_reason));
+
+    // A client dashboard shows the cancelled visit without exposing the reason.
+    let portal_password = "PortalPass!123";
+    let (status, signup_body) =
+        portal_signup(&test.app, CLIENT_EMAIL, "Alice", "Example", portal_password).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "signup failed: {signup_body}");
+    let verify_token = portal_verification_token(&test.pool, CLIENT_EMAIL).await;
+    let (status, verify_body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/portal/auth/verify-email",
+        None,
+        Some(json!({ "token": verify_token })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "verify failed: {verify_body}");
+    let (client_cookie, _) =
+        portal_login_cookie(&test.app, CLIENT_EMAIL, portal_password).await;
+
+    let (status, portal_dashboard, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/portal/dashboard",
+        Some(&client_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let portal_rejected = portal_dashboard["past"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == rejected_id)
+        .expect("cancelled visit should appear in portal history");
+    assert_eq!(portal_rejected["status"], "cancelled");
+    assert!(portal_rejected.get("rejection_reason").is_none());
+    assert!(portal_rejected.get("team_rejection_reason").is_none());
+    assert!(
+        !portal_dashboard.to_string().contains(rejection_reason),
+        "team rejection reason must never reach the client dashboard"
+    );
+
+    let (status, logout_body, logout_cookie) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/logout",
+        Some(&team_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(logout_body["ok"], true);
+    assert!(logout_cookie.unwrap().contains("Max-Age=0"));
+    let (status, _, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/team/dashboard",
+        Some(&team_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Deactivated team members cannot sign back in; the error stays generic.
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/carers/{carer_id}"),
+        Some(&admin_cookie),
+        Some(json!({ "is_active": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "deactivate failed: {body}");
+    let (status, inactive_body, inactive_cookie) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/login",
+        None,
+        Some(json!({ "email": email, "password": password })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        inactive_body["error"]["message"],
+        "Invalid email or password."
+    );
+    assert!(inactive_cookie.is_none());
+
+    // Login attempts are rate limited with a generic message.
+    for _ in 0..10 {
+        let (status, body, _) = send(
+            &test.app,
+            Method::POST,
+            "/api/v1/team/auth/login",
+            None,
+            Some(json!({
+                "email": "rate.limited@example.com",
+                "password": "WrongPass!2026"
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "attempt failed: {body}");
+        assert_eq!(body["error"]["message"], "Invalid email or password.");
+    }
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/login",
+        None,
+        Some(json!({
+            "email": "rate.limited@example.com",
+            "password": "WrongPass!2026"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["error"]["code"], "rate_limited");
+    assert!(body["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("Too many attempts"));
 }
 
 async fn body_service_id(app: &Router, cookie: &str) -> String {
@@ -2450,6 +3566,90 @@ async fn portal_signup_verification_login_dashboard_and_change_flow() {
         .unwrap()
         .iter()
         .any(|entry| entry["id"] == upcoming_id && entry["status"] == "cancelled"));
+
+    // A rejected pending booking moves to portal history without exposing the
+    // cancellation reason; admins still see the reason in the admin dashboard.
+    let (status, rejected_booking, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/portal/appointments",
+        Some(&client_cookie),
+        Some(json!({
+            "service": "Personal Care Assistance",
+            "date": date,
+            "time": "16:00",
+            "duration_minutes": 60
+        })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "rejected booking failed: {rejected_booking}"
+    );
+    let rejected_id = rejected_booking["appointment"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let rejection_reason = "No carer is available for this time.";
+    let (status, reject_body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/appointments/{rejected_id}/reject"),
+        Some(&admin_cookie),
+        Some(json!({ "reason": rejection_reason })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "reject failed: {reject_body}");
+    assert_eq!(reject_body["appointment"]["status"], "cancelled");
+    assert_eq!(
+        reject_body["appointment"]["rejection_reason"],
+        rejection_reason
+    );
+
+    let (status, rejected_dash, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/portal/dashboard",
+        Some(&client_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let rejected_visit = rejected_dash["past"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == rejected_id)
+        .expect("rejected booking should move to portal history");
+    assert_eq!(rejected_visit["status"], "cancelled");
+    assert!(rejected_visit.get("rejection_reason").is_none());
+    assert!(rejected_visit.get("team_rejection_reason").is_none());
+    assert!(
+        !rejected_dash.to_string().contains(rejection_reason),
+        "client dashboard must not expose cancellation reasons"
+    );
+    assert!(!rejected_dash["upcoming"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["id"] == rejected_id));
+    let (status, admin_cancelled, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/appointments?status=cancelled",
+        Some(&admin_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let admin_entry = admin_cancelled["appointments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == rejected_id)
+        .expect("admin list should keep the rejection");
+    assert_eq!(admin_entry["rejection_reason"], rejection_reason);
 
     // Audit trail captured the account and appointment actions.
     let audit_events: Vec<String> = sqlx::query_scalar(

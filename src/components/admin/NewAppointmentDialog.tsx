@@ -20,7 +20,6 @@ export interface NewAppointmentInput {
 interface NewAppointmentDialogProps {
   options: AppointmentOptions;
   minDate?: string;
-  maxDate?: string;
   onClose: () => void;
   onSubmit: (input: NewAppointmentInput) => Promise<void>;
 }
@@ -57,17 +56,15 @@ function sydneyToday() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function initialDate(minDate?: string, maxDate?: string) {
+function initialDate(minDate?: string) {
   const today = sydneyToday();
   if (minDate && today < minDate) return minDate;
-  if (maxDate && today > maxDate) return maxDate;
   return today;
 }
 
 export default function NewAppointmentDialog({
   options,
   minDate,
-  maxDate,
   onClose,
   onSubmit,
 }: NewAppointmentDialogProps) {
@@ -83,7 +80,7 @@ export default function NewAppointmentDialog({
     clientId: firstClient?.id ?? "",
     carerId: "",
     serviceId: initialServiceId,
-    date: initialDate(minDate, maxDate),
+    date: initialDate(minDate),
     time: "09:00",
     durationMinutes: 60,
     notes: "",
@@ -146,11 +143,14 @@ export default function NewAppointmentDialog({
       setSubmitError("Choose a visit date and start time.");
       return;
     }
-    if (
-      (minDate && form.date < minDate) ||
-      (maxDate && form.date > maxDate)
-    ) {
-      setSubmitError("Choose a visit date within this week's schedule.");
+    if (minDate && form.date < minDate) {
+      setSubmitError("Choose today or a future date for the visit.");
+      return;
+    }
+    if (form.status === "confirmed" && !form.carerId) {
+      setSubmitError(
+        "Select an available team member before confirming this visit.",
+      );
       return;
     }
     setSubmitting(true);
@@ -309,6 +309,9 @@ export default function NewAppointmentDialog({
               <div>
                 <label htmlFor="appointment-carer" className={labelClass}>
                   Carer
+                  {form.status === "confirmed" ? (
+                    <span className="text-[#b54708]"> *</span>
+                  ) : null}
                 </label>
                 <div className="relative">
                   <select
@@ -323,7 +326,7 @@ export default function NewAppointmentDialog({
                     }}
                     className={`${inputClass} cursor-pointer appearance-none pr-8 lg:pr-7 xl:pr-8`}
                   >
-                    <option value="">Unassigned</option>
+                    <option value="">Unassigned (pending only)</option>
                     {options.carers.map((carer) => (
                       <option key={carer.id} value={carer.id}>
                         {carer.name}
@@ -348,7 +351,6 @@ export default function NewAppointmentDialog({
                   type="date"
                   required
                   min={minDate}
-                  max={maxDate}
                   value={form.date}
                   onChange={(event) => {
                     setForm((current) => ({

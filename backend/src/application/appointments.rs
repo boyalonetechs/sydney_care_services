@@ -66,6 +66,7 @@ pub struct AppointmentRecord {
     pub client_name: String,
     pub client_email: Option<String>,
     pub client_phone: Option<String>,
+    pub carer_id: Option<Uuid>,
     pub carer_name: String,
     pub service: String,
     pub service_slug: Option<String>,
@@ -73,6 +74,8 @@ pub struct AppointmentRecord {
     pub duration_minutes: i32,
     pub suburb: String,
     pub status: String,
+    pub rejection_reason: Option<String>,
+    pub team_rejection_reason: Option<String>,
     pub notes: Option<String>,
     pub source: String,
     pub pending_request_id: Option<Uuid>,
@@ -103,6 +106,7 @@ SELECT a.id,
        COALESCE(c.first_name || ' ' || c.last_name, 'Client') AS client_name,
        c.email AS client_email,
        c.phone AS client_phone,
+       a.carer_id,
        COALESCE(k.name, 'Unassigned') AS carer_name,
        COALESCE(s.title, 'General support') AS service,
        s.slug AS service_slug,
@@ -110,6 +114,8 @@ SELECT a.id,
        a.duration_minutes,
        a.suburb,
        a.status,
+       a.rejection_reason,
+       a.team_rejection_reason,
        a.notes,
        a.source,
        pr.id AS pending_request_id,
@@ -142,43 +148,36 @@ pub async fn list(
     let today = Utc::now().with_timezone(&tz).date_naive();
     let monday = week_start(today);
 
-    let (range_start, range_end, days_start, days_end) = match (from, to) {
-        (None, None) => {
-            let sunday = monday + Duration::days(6);
-            (monday, sunday, monday, sunday)
+    if let (Some(start), Some(end)) = (from, to) {
+        if end < start {
+            return Err(AppError::validation_fields(BTreeMap::from([(
+                "to".to_string(),
+                "'to' date must be on or after 'from'.".to_string(),
+            )])));
         }
-        (Some(start), None) => {
-            let sunday = start + Duration::days(6);
-            (start, sunday, start, sunday)
-        }
-        (Some(start), Some(end)) => (start, end, start, end),
-        (None, Some(end)) => {
-            let start = week_start(end);
-            (start, end, start, end)
-        }
+    }
+
+    let start_utc = match from {
+        Some(start) => Some(
+            sydney_local_to_utc(start, 0, 0, tz)
+                .ok_or_else(|| AppError::validation("Invalid start date."))?,
+        ),
+        None => None,
     };
-
-    if range_end < range_start {
-        return Err(AppError::validation(
-            "'to' date must be on or after 'from'.",
-        ));
-    }
-    if (range_end - range_start).num_days() > 62 {
-        return Err(AppError::validation("Date range cannot exceed 62 days."));
-    }
-
-    let start_utc = sydney_local_to_utc(range_start, 0, 0, tz)
-        .ok_or_else(|| AppError::validation("Invalid start date."))?;
-    let end_day = range_end + Duration::days(1);
-    let end_utc = sydney_local_to_utc(end_day, 0, 0, tz)
-        .ok_or_else(|| AppError::validation("Invalid end date."))?;
+    let end_utc = match to {
+        Some(end) => Some(
+            sydney_local_to_utc(end + Duration::days(1), 0, 0, tz)
+                .ok_or_else(|| AppError::validation("Invalid end date."))?,
+        ),
+        None => None,
+    };
 
     let status_filter = status.map(|value| value.as_str().to_string());
     let sql = format!(
         r#"
         {APPOINTMENT_SELECT}
-        WHERE a.starts_at >= $1
-          AND a.starts_at < $2
+        WHERE ($1::timestamptz IS NULL OR a.starts_at >= $1)
+          AND ($2::timestamptz IS NULL OR a.starts_at < $2)
           AND ($3::text IS NULL OR a.status = $3)
         ORDER BY a.starts_at ASC, a.id ASC
         "#
@@ -190,9 +189,25 @@ pub async fn list(
         .fetch_all(pool)
         .await?;
 
+    // Calendar metadata remains available for callers that render week tabs.
+    // Without date filters the appointment query returns every visit, while
+    // the metadata anchors on the current week for backwards compatibility.
+    let anchor_start = from.unwrap_or_else(|| to.map(week_start).unwrap_or(monday));
+    let anchor_end = match (from, to) {
+        (None, None) => monday + Duration::days(6),
+        (Some(_), None) => anchor_start + Duration::days(6),
+        (_, Some(end)) if end < anchor_start => anchor_start,
+        (_, Some(end)) => end,
+    };
+    let days_end = if (anchor_end - anchor_start).num_days() > 13 {
+        anchor_start + Duration::days(13)
+    } else {
+        anchor_end
+    };
+
     let mut days = Vec::new();
-    let mut cursor = days_start;
-    while cursor <= days_end && days.len() < 14 {
+    let mut cursor = anchor_start;
+    while cursor <= days_end {
         days.push(AppointmentDay {
             day: cursor.format("%a").to_string(),
             label: cursor.format("%A").to_string(),
@@ -202,7 +217,7 @@ pub async fn list(
         cursor += Duration::days(1);
     }
 
-    let week_label = format!("Week of {}", range_start.format("%-d %b"));
+    let week_label = format!("Week of {}", anchor_start.format("%-d %b"));
 
     Ok(AppointmentListResult {
         appointments,
@@ -258,6 +273,36 @@ pub async fn options(pool: &PgPool) -> Result<AppointmentOptions, AppError> {
         carers,
         services,
     })
+}
+
+pub(crate) async fn carer_has_conflict(
+    conn: &mut sqlx::PgConnection,
+    carer_id: Uuid,
+    starts_at: DateTime<Utc>,
+    duration_minutes: i32,
+    exclude_appointment_id: Option<Uuid>,
+) -> Result<bool, AppError> {
+    let ends_at = starts_at + Duration::minutes(i64::from(duration_minutes));
+    let conflict: bool = sqlx::query_scalar(
+        r#"
+        SELECT EXISTS (
+            SELECT 1
+            FROM appointments
+            WHERE carer_id = $1
+              AND status <> 'cancelled'
+              AND ($4::uuid IS NULL OR id <> $4)
+              AND starts_at < $3
+              AND starts_at + (duration_minutes * INTERVAL '1 minute') > $2
+        )
+        "#,
+    )
+    .bind(carer_id)
+    .bind(starts_at)
+    .bind(ends_at)
+    .bind(exclude_appointment_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(conflict)
 }
 
 pub async fn create(
@@ -364,6 +409,16 @@ pub async fn create(
         }
     }
 
+    if status == AppointmentStatus::Confirmed
+        && carer_id.is_none()
+        && !errors.contains_key("carer_id")
+    {
+        errors.insert(
+            "carer_id".to_string(),
+            "Select an available carer before confirming.".to_string(),
+        );
+    }
+
     if !errors.is_empty() {
         return Err(AppError::validation_fields(errors));
     }
@@ -403,19 +458,27 @@ pub async fn create(
         )]))
     })?;
 
+    let mut assigned_carer_name: Option<String> = None;
     if let Some(id) = carer_id {
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM carers WHERE id = $1 AND is_active = TRUE)",
+        let name: Option<String> = sqlx::query_scalar(
+            "SELECT name FROM carers WHERE id = $1 AND is_active = TRUE FOR UPDATE",
         )
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
-        if !exists {
+        let Some(name) = name else {
             return Err(AppError::validation_fields(BTreeMap::from([(
                 "carer_id".to_string(),
                 "Selected carer is not available.".to_string(),
             )])));
+        };
+        if carer_has_conflict(&mut tx, id, starts_at, duration_minutes, None).await? {
+            return Err(AppError::validation_fields(BTreeMap::from([(
+                "carer_id".to_string(),
+                "Selected carer already has another visit at this time.".to_string(),
+            )])));
         }
+        assigned_carer_name = Some(name);
     }
 
     let resolved_service_id = service_id.or(client.service_id);
@@ -506,7 +569,7 @@ pub async fn create(
                     payload: json!({
                         "client_name": client_name,
                         "service": service_title,
-                        "carer": carer_id.map(|_| "Assigned carer").unwrap_or("Unassigned"),
+                        "carer": assigned_carer_name.as_deref().unwrap_or("Unassigned"),
                         "date_label": date_label,
                         "time_label": time_label,
                         "duration_label": duration_label,
@@ -865,6 +928,7 @@ pub async fn confirm(
     pool: &PgPool,
     config: &Config,
     id: Uuid,
+    carer_id: Option<String>,
     actor: &StaffUser,
 ) -> Result<(AppointmentRecord, bool), AppError> {
     let mut tx = pool.begin().await?;
@@ -877,7 +941,6 @@ pub async fn confirm(
         suburb: String,
         client_name: String,
         client_email: Option<String>,
-        carer_name: String,
         service: String,
     }
 
@@ -889,11 +952,9 @@ pub async fn confirm(
                a.suburb,
                COALESCE(c.first_name || ' ' || c.last_name, 'Client') AS client_name,
                c.email AS client_email,
-               COALESCE(k.name, 'Unassigned') AS carer_name,
                COALESCE(s.title, 'General support') AS service
         FROM appointments a
         LEFT JOIN clients c ON c.id = a.client_id
-        LEFT JOIN carers k ON k.id = a.carer_id
         LEFT JOIN services s ON s.id = a.service_id
         WHERE a.id = $1
         FOR UPDATE OF a
@@ -916,14 +977,66 @@ pub async fn confirm(
         )));
     }
 
+    let selected_carer_id = match carer_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(value) => Uuid::parse_str(value).map_err(|_| {
+            AppError::validation_fields(BTreeMap::from([(
+                "carer_id".to_string(),
+                "Select a valid carer.".to_string(),
+            )]))
+        })?,
+        None => {
+            return Err(AppError::validation_fields(BTreeMap::from([(
+                "carer_id".to_string(),
+                "Select an available carer before confirming.".to_string(),
+            )])))
+        }
+    };
+
+    let carer_name: Option<String> = sqlx::query_scalar(
+        "SELECT name FROM carers WHERE id = $1 AND is_active = TRUE FOR UPDATE",
+    )
+    .bind(selected_carer_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(carer_name) = carer_name else {
+        return Err(AppError::validation_fields(BTreeMap::from([(
+            "carer_id".to_string(),
+            "Selected carer is not available.".to_string(),
+        )])));
+    };
+
+    if carer_has_conflict(
+        &mut tx,
+        selected_carer_id,
+        row.starts_at,
+        row.duration_minutes,
+        Some(id),
+    )
+    .await?
+    {
+        return Err(AppError::validation_fields(BTreeMap::from([(
+            "carer_id".to_string(),
+            "Selected carer already has another visit at this time.".to_string(),
+        )])));
+    }
+
     sqlx::query(
         r#"
         UPDATE appointments
-        SET status = 'confirmed', updated_at = NOW()
+        SET status = 'confirmed',
+            carer_id = $2,
+            rejection_reason = NULL,
+            team_rejection_reason = NULL,
+            updated_at = NOW()
         WHERE id = $1
         "#,
     )
     .bind(id)
+    .bind(selected_carer_id)
     .execute(&mut *tx)
     .await?;
 
@@ -951,8 +1064,8 @@ pub async fn confirm(
         "appointment",
         "Visit confirmed",
         &format!(
-            "{} · {} · {date_label}, {time_label}",
-            row.client_name, row.service
+            "{} · {} · {date_label}, {time_label} · {}",
+            row.client_name, row.service, carer_name
         ),
         Some("appointment"),
         Some(id),
@@ -971,7 +1084,7 @@ pub async fn confirm(
                 payload: json!({
                     "client_name": row.client_name,
                     "service": row.service,
-                    "carer": row.carer_name,
+                    "carer": carer_name,
                     "date_label": date_label,
                     "time_label": time_label,
                     "duration_label": duration_label,
@@ -986,6 +1099,170 @@ pub async fn confirm(
         .await?;
         email_queued = enqueued.is_some();
     }
+
+    let appointment = fetch_appointment(&mut tx, id).await?;
+    tx.commit().await?;
+
+    Ok((appointment, email_queued))
+}
+
+pub async fn reject(
+    pool: &PgPool,
+    config: &Config,
+    id: Uuid,
+    reason: &str,
+    actor: &StaffUser,
+) -> Result<(AppointmentRecord, bool), AppError> {
+    let reason = reason.trim().to_string();
+    let mut errors = BTreeMap::new();
+    if reason.is_empty() {
+        errors.insert(
+            "reason".to_string(),
+            "Enter a reason for rejecting this appointment.".to_string(),
+        );
+    } else if reason.chars().count() > 1000 {
+        errors.insert(
+            "reason".to_string(),
+            "Reason must be 1000 characters or fewer.".to_string(),
+        );
+    }
+    if !errors.is_empty() {
+        return Err(AppError::validation_fields(errors));
+    }
+
+    let mut tx = pool.begin().await?;
+
+    #[derive(sqlx::FromRow)]
+    struct RejectRow {
+        status: String,
+        starts_at: DateTime<Utc>,
+        duration_minutes: i32,
+        suburb: String,
+        client_id: Option<Uuid>,
+        client_name: String,
+        client_email: Option<String>,
+        service: String,
+    }
+
+    let row = sqlx::query_as::<_, RejectRow>(
+        r#"
+        SELECT a.status,
+               a.starts_at,
+               a.duration_minutes,
+               a.suburb,
+               a.client_id,
+               COALESCE(c.first_name || ' ' || c.last_name, 'Client') AS client_name,
+               c.email AS client_email,
+               COALESCE(s.title, 'General support') AS service
+        FROM appointments a
+        LEFT JOIN clients c ON c.id = a.client_id
+        LEFT JOIN services s ON s.id = a.service_id
+        WHERE a.id = $1
+        FOR UPDATE OF a
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Appointment not found."))?;
+
+    if row.status != "pending" {
+        let label = AppointmentStatus::from_db(&row.status)
+            .map(|status| status.label().to_string())
+            .unwrap_or_else(|| row.status.clone());
+        return Err(AppError::conflict(format!(
+            "Visits marked {label} cannot be rejected."
+        )));
+    }
+
+    sqlx::query(
+        r#"
+        UPDATE appointments
+        SET status = 'cancelled',
+            rejection_reason = $2,
+            updated_at = NOW()
+        WHERE id = $1
+        "#,
+    )
+    .bind(id)
+    .bind(&reason)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        r#"
+        INSERT INTO appointment_events (
+            id, appointment_id, event_type, from_status, to_status, actor_staff_id
+        )
+        VALUES ($1, $2, 'rejected', 'pending', 'cancelled', $3)
+        "#,
+    )
+    .bind(Uuid::now_v7())
+    .bind(id)
+    .bind(actor.id)
+    .execute(&mut *tx)
+    .await?;
+
+    let tz = config.app_timezone;
+    let date_label = format_long_date_label(row.starts_at, tz);
+    let time_label = format_time_label(row.starts_at, tz);
+    let duration_label = format_duration_label(row.duration_minutes);
+
+    insert_notification(
+        &mut tx,
+        "appointment",
+        "Appointment rejected",
+        &format!(
+            "{} · {} · {date_label}, {time_label} · Reason: {reason}",
+            row.client_name, row.service
+        ),
+        Some("appointment"),
+        Some(id),
+    )
+    .await?;
+
+    let mut email_queued = false;
+    if let Some(email) = row.client_email.as_deref() {
+        let enqueued = enqueue_email(
+            &mut tx,
+            NewEmail {
+                to_email: email.to_string(),
+                to_name: Some(row.client_name.clone()),
+                template_key: "appointment_rejected".to_string(),
+                subject: format!(
+                    "Update on your appointment request — {date_label} at {time_label}"
+                ),
+                payload: json!({
+                    "client_name": row.client_name,
+                    "service": row.service,
+                    "date_label": date_label,
+                    "time_label": time_label,
+                    "duration_label": duration_label,
+                    "suburb": row.suburb,
+                    "reason": reason,
+                }),
+                idempotency_key: format!("appointment:{id}:rejected"),
+                related_type: Some("appointment".to_string()),
+                related_id: Some(id),
+                max_attempts: config.email_max_attempts,
+            },
+        )
+        .await?;
+        email_queued = enqueued.is_some();
+    }
+
+    portal::log_audit(
+        &mut tx,
+        None,
+        row.client_id,
+        "appointment_rejected",
+        json!({
+            "appointment_id": id,
+            "reason": reason,
+            "actor_staff_id": actor.id,
+        }),
+    )
+    .await?;
 
     let appointment = fetch_appointment(&mut tx, id).await?;
     tx.commit().await?;

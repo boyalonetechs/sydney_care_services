@@ -10,7 +10,7 @@ interface PortalAuthShellProps {
 }
 
 const FEATURES = [
-  "Book appointments and track confirmation",
+  "View upcoming visits and confirmation status",
   "See upcoming and past visits at a glance",
   "Request a reschedule or cancellation",
   "Keep your contact details up to date",
@@ -19,7 +19,7 @@ const FEATURES = [
 export default function PortalAuthShell({
   children,
   asideTitle = "Your care, in one secure place.",
-  asideDescription = "Book appointments, view your visits, request changes and keep your details current — whenever it suits you.",
+  asideDescription = "View your visits, request changes and keep your details current — whenever it suits you.",
 }: PortalAuthShellProps) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#f4f5f2] px-4 py-8 sm:px-6 lg:px-8 lg:py-12">

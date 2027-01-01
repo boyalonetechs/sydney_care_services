@@ -348,7 +348,7 @@ pub fn render_template(
                 ("Reference", reference.clone()),
                 ("Client", client_name.clone()),
                 ("Service", service.clone()),
-                ("Suburb", field(payload, "suburb")),
+                ("Location", field(payload, "suburb")),
             ];
             let intro = "Thank you for contacting Sydney Care Services. We've received your referral and our care team will review it within one business day.";
             let next = "A coordinator will review the needs described and contact you using the details provided to confirm the next steps.";
@@ -364,7 +364,7 @@ pub fn render_template(
             );
             let suburb = field(payload, "suburb");
             if !suburb.is_empty() {
-                text.push_str(&format!("Suburb: {suburb}\n"));
+                text.push_str(&format!("Location: {suburb}\n"));
             }
             text.push_str(&format!(
                 "\n{next}\n\n{base}\n\nWarm regards,\nThe Sydney Care Services team\n"
@@ -406,7 +406,7 @@ pub fn render_template(
             }
             let suburb = field(payload, "suburb");
             if !suburb.is_empty() {
-                rows.push(("Suburb", suburb.clone()));
+                rows.push(("Location", suburb.clone()));
             }
             let note = field(payload, "note");
             let inner = format!(
@@ -436,7 +436,7 @@ pub fn render_template(
                 text.push_str(&format!("Phone: {phone}\n"));
             }
             if !suburb.is_empty() {
-                text.push_str(&format!("Suburb: {suburb}\n"));
+                text.push_str(&format!("Location: {suburb}\n"));
             }
             if !note.is_empty() {
                 text.push_str(&format!("Notes:\n{note}\n"));
@@ -518,7 +518,7 @@ pub fn render_template(
                 ("Date", date_label.clone()),
                 ("Time", time_label.clone()),
                 ("Duration", field(payload, "duration_label")),
-                ("Suburb", field(payload, "suburb")),
+                ("Location", field(payload, "suburb")),
             ];
             let note = "If you need to change or cancel this visit, please contact our team as soon as possible so we can update the schedule.";
             let inner = format!(
@@ -529,11 +529,55 @@ pub fn render_template(
                 cta_button("Contact Sydney Care Services", &format!("{base}/contact"))
             );
             let text = format!(
-                "{heading}\n\n{intro}\n\nClient: {client_name}\nService: {service}\nCarer: {}\nDate: {date_label}\nTime: {time_label}\nDuration: {}\nSuburb: {}\n\n{note}\n\n{base}/contact\n\nWarm regards,\nThe Sydney Care Services team\n",
+                "{heading}\n\n{intro}\n\nClient: {client_name}\nService: {service}\nCarer: {}\nDate: {date_label}\nTime: {time_label}\nDuration: {}\nLocation: {}\n\n{note}\n\n{base}/contact\n\nWarm regards,\nThe Sydney Care Services team\n",
                 field(payload, "carer"),
                 field(payload, "duration_label"),
                 field(payload, "suburb"),
             );
+            Ok(RenderedEmail {
+                html: html_shell(config, &heading, &inner),
+                text,
+            })
+        }
+        "appointment_rejected" => {
+            let heading = "Update on your appointment request".to_string();
+            let date_label = field(payload, "date_label");
+            let time_label = field(payload, "time_label");
+            let duration_label = field(payload, "duration_label");
+            let suburb = field(payload, "suburb");
+            let reason = field(payload, "reason");
+            let intro = format!(
+                "Thank you for your patience while we reviewed your appointment request for {service} on {date_label} at {time_label}. Unfortunately, we are unable to confirm this appointment at this time."
+            );
+            let mut rows = vec![
+                ("Client", client_name.clone()),
+                ("Service", service.clone()),
+                ("Requested date", date_label.clone()),
+                ("Requested time", time_label.clone()),
+                ("Duration", duration_label.clone()),
+            ];
+            if !suburb.is_empty() {
+                rows.push(("Location", suburb.clone()));
+            }
+            let next = "If you would like to discuss other times or support options, please contact our care team and we will be happy to help.";
+            let inner = format!(
+                "{}{}{}{}{}{}",
+                paragraph(&intro),
+                detail_rows(&rows),
+                paragraph("Reason"),
+                quote_block(&reason),
+                paragraph(next),
+                cta_button("Contact Sydney Care Services", &format!("{base}/contact"))
+            );
+            let mut text = format!(
+                "{heading}\n\n{intro}\n\nClient: {client_name}\nService: {service}\nRequested date: {date_label}\nRequested time: {time_label}\nDuration: {duration_label}\n"
+            );
+            if !suburb.is_empty() {
+                text.push_str(&format!("Location: {suburb}\n"));
+            }
+            text.push_str(&format!(
+                "\nReason:\n{reason}\n\n{next}\n\n{base}/contact\n\nWarm regards,\nThe Sydney Care Services team\n"
+            ));
             Ok(RenderedEmail {
                 html: html_shell(config, &heading, &inner),
                 text,
@@ -595,7 +639,7 @@ pub fn render_template(
                 ("Phone", field(payload, "phone")),
                 ("Email", field(payload, "email")),
                 ("Service", service.clone()),
-                ("Suburb", field(payload, "suburb")),
+                ("Location", field(payload, "suburb")),
                 ("Referrer", field(payload, "referrer")),
             ];
             let note = field(payload, "note");
@@ -610,7 +654,7 @@ pub fn render_template(
                 }
             );
             let text = format!(
-                "{heading}\n\nReference: {reference}\nClient: {client_name}\nPhone: {}\nEmail: {}\nService: {service}\nSuburb: {}\nReferrer: {}\n\nNotes:\n{note}\n",
+                "{heading}\n\nReference: {reference}\nClient: {client_name}\nPhone: {}\nEmail: {}\nService: {service}\nLocation: {}\nReferrer: {}\n\nNotes:\n{note}\n",
                 field(payload, "phone"),
                 field(payload, "email"),
                 field(payload, "suburb"),
@@ -636,7 +680,7 @@ pub fn render_template(
                 ("Preferred day", date_label.clone()),
                 ("Preferred time", time_label.clone()),
                 ("Visit length", duration_label.clone()),
-                ("Suburb", field(payload, "suburb")),
+                ("Location", field(payload, "suburb")),
             ];
             let note = field(payload, "note");
             let inner = format!(
@@ -653,7 +697,7 @@ pub fn render_template(
                 }
             );
             let text = format!(
-                "{heading}\n\nClient: {client_name}\nPhone: {phone}\nEmail: {email}\nService: {service}\nPreferred day: {date_label}\nPreferred time: {time_label}\nVisit length: {duration_label}\nSuburb: {}\n\nNotes:\n{note}\n",
+                "{heading}\n\nClient: {client_name}\nPhone: {phone}\nEmail: {email}\nService: {service}\nPreferred day: {date_label}\nPreferred time: {time_label}\nVisit length: {duration_label}\nLocation: {}\n\nNotes:\n{note}\n",
                 field(payload, "suburb"),
             );
             Ok(RenderedEmail {
@@ -950,7 +994,7 @@ pub fn render_template(
                 ("New date", new_date_label.clone()),
                 ("New time", new_time_label.clone()),
                 ("Duration", duration_label.clone()),
-                ("Suburb", suburb.clone()),
+                ("Location", suburb.clone()),
             ];
             let note = "If the new time doesn't suit, you can request another change from your portal or contact our team.";
             let inner = format!(
@@ -962,7 +1006,7 @@ pub fn render_template(
                 cta_button("View your appointments", &portal_url)
             );
             let text = format!(
-                "{heading}\n\n{greeting}\n\n{intro}\n\nService: {service}\nCarer: {carer}\nNew date: {new_date_label}\nNew time: {new_time_label}\nDuration: {duration_label}\nSuburb: {suburb}\n\n{note}\n\n{portal_url}\n\nWarm regards,\nThe Sydney Care Services team\n"
+                "{heading}\n\n{greeting}\n\n{intro}\n\nService: {service}\nCarer: {carer}\nNew date: {new_date_label}\nNew time: {new_time_label}\nDuration: {duration_label}\nLocation: {suburb}\n\n{note}\n\n{portal_url}\n\nWarm regards,\nThe Sydney Care Services team\n"
             );
             Ok(RenderedEmail {
                 html: html_shell(config, &heading, &inner),
@@ -1075,7 +1119,7 @@ pub fn render_template(
                 ("Date", date_label.clone()),
                 ("Time", time_label.clone()),
                 ("Duration", duration_label.clone()),
-                ("Suburb", suburb.clone()),
+                ("Location", suburb.clone()),
             ];
             let note = "If you need to change this visit, you can request a reschedule or cancellation from your portal.";
             let inner = format!(
@@ -1088,8 +1132,105 @@ pub fn render_template(
                 sign_off()
             );
             let text = format!(
-                "{heading}\n\n{greeting}\n\n{intro}\n\nService: {service}\nCarer: {carer}\nDate: {date_label}\nTime: {time_label}\nDuration: {duration_label}\nSuburb: {suburb}\n\n{note}\n\n{portal_url}\n\nWarm regards,\nThe Sydney Care Services team\n"
+                "{heading}\n\n{greeting}\n\n{intro}\n\nService: {service}\nCarer: {carer}\nDate: {date_label}\nTime: {time_label}\nDuration: {duration_label}\nLocation: {suburb}\n\n{note}\n\n{portal_url}\n\nWarm regards,\nThe Sydney Care Services team\n"
             );
+            Ok(RenderedEmail {
+                html: html_shell(config, &heading, &inner),
+                text,
+            })
+        }
+        "team_invitation" => {
+            let name = field(payload, "name");
+            let role = field(payload, "role");
+            let invite_url = field(payload, "invite_url");
+            let expires_hours = field(payload, "expires_hours");
+            let heading = "You're invited to join the Sydney Care team".to_string();
+            let greeting = if name.is_empty() {
+                "Hello,".to_string()
+            } else {
+                format!("Hi {name},")
+            };
+            let intro = if role.is_empty() {
+                "You've been invited to join Sydney Care Services on our care team.".to_string()
+            } else {
+                format!(
+                    "You've been invited to join Sydney Care Services as {role}."
+                )
+            };
+            let next = "Accept this invitation to create your password, then sign in to your team dashboard to review appointments assigned to you and accept or decline them.";
+            let mut rows = Vec::new();
+            if !role.is_empty() {
+                rows.push(("Role", role.clone()));
+            }
+            if !expires_hours.is_empty() {
+                rows.push(("Invitation expires", format!("{expires_hours} hours")));
+            }
+            let inner = format!(
+                "{}{}{}{}{}{}",
+                paragraph(&greeting),
+                paragraph(&intro),
+                if rows.is_empty() {
+                    String::new()
+                } else {
+                    detail_rows(&rows)
+                },
+                paragraph(next),
+                cta_button("Accept invitation", &invite_url),
+                paragraph("This invitation link can only be used once. If you weren't expecting this email, you can ignore it.")
+            );
+            let mut text = format!(
+                "{heading}\n\n{greeting}\n\n{intro}\n\n"
+            );
+            if !role.is_empty() {
+                text.push_str(&format!("Role: {role}\n"));
+            }
+            if !expires_hours.is_empty() {
+                text.push_str(&format!("Invitation expires: {expires_hours} hours\n"));
+            }
+            text.push_str(&format!(
+                "\n{next}\n\n{invite_url}\n\nThis invitation link can only be used once. If you weren't expecting this email, you can ignore it.\n\nWarm regards,\nThe Sydney Care Services team\n"
+            ));
+            Ok(RenderedEmail {
+                html: html_shell(config, &heading, &inner),
+                text,
+            })
+        }
+        "appointment_cancelled_notice" => {
+            let date_label = field(payload, "date_label");
+            let time_label = field(payload, "time_label");
+            let duration_label = field(payload, "duration_label");
+            let suburb = field(payload, "suburb");
+            let heading = "Update on your appointment".to_string();
+            let intro = format!(
+                "We're sorry, but your upcoming visit for {service} on {date_label} at {time_label} can no longer go ahead as scheduled."
+            );
+            let mut rows = vec![
+                ("Client", client_name.clone()),
+                ("Service", service.clone()),
+                ("Date", date_label.clone()),
+                ("Time", time_label.clone()),
+                ("Duration", duration_label.clone()),
+            ];
+            if !suburb.is_empty() {
+                rows.push(("Location", suburb.clone()));
+            }
+            let next = "Our care team will be in touch to discuss alternative arrangements. If you have any questions, please contact us.";
+            let inner = format!(
+                "{}{}{}{}",
+                paragraph(&intro),
+                detail_rows(&rows),
+                paragraph(next),
+                cta_button("Contact Sydney Care Services", &format!("{base}/contact"))
+            );
+            let mut text = format!(
+                "{heading}\n\n{intro}\n\nClient: {client_name}\nService: {service}\nDate: {date_label}\nTime: {time_label}\nDuration: {duration_label}\n"
+            );
+            if !suburb.is_empty() {
+                text.push_str(&format!("Location: {suburb}\n"));
+            }
+            text.push_str(&format!(
+                "\n{next}\n\n{base}/contact\n\nWarm regards,\nThe Sydney Care Services team\n"
+            ));
             Ok(RenderedEmail {
                 html: html_shell(config, &heading, &inner),
                 text,
@@ -1281,6 +1422,9 @@ mod tests {
             client_session_ttl_hours: 24,
             client_verification_ttl_hours: 48,
             client_password_reset_ttl_minutes: 60,
+            team_session_cookie_name: "sydney_team_session".into(),
+            team_session_ttl_hours: 24,
+            team_invitation_ttl_hours: 72,
             appointment_reminders_enabled: false,
             appointment_reminder_hours: 24,
             cors_allowed_origins: vec![],
@@ -1334,6 +1478,8 @@ mod tests {
             "login_url": "http://localhost:3000/portal/login",
             "reset_url": "http://localhost:3000/portal/reset-password?token=test",
             "portal_url": "http://localhost:3000/portal",
+            "invite_url": "http://localhost:3000/team/accept?token=test",
+            "role": "Support Worker",
             "expires_hours": 48,
             "expires_minutes": 60,
             "kind": "reschedule",
@@ -1344,6 +1490,7 @@ mod tests {
             "previous_time_label": "10:00 am",
             "new_date_label": "Tuesday, 6 January",
             "new_time_label": "2:00 pm",
+            "reason": "No carer is available for this time.",
         });
 
         for template in [
@@ -1352,6 +1499,9 @@ mod tests {
             "referral_status_updated",
             "referral_reply",
             "appointment_confirmed",
+            "appointment_rejected",
+            "appointment_cancelled_notice",
+            "team_invitation",
             "contact_received",
             "newsletter_subscribed",
             "staff_new_referral",
@@ -1382,6 +1532,13 @@ mod tests {
             }
             if template == "portal_password_reset" {
                 assert!(rendered.text.contains("/portal/reset-password?token=test"));
+            }
+            if template == "team_invitation" {
+                assert!(rendered.text.contains("/team/accept?token=test"));
+            }
+            if template == "appointment_cancelled_notice" {
+                assert!(!rendered.text.contains("No carer is available"));
+                assert!(!rendered.html.contains("No carer is available"));
             }
             if matches!(
                 template,

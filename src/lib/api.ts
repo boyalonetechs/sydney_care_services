@@ -221,10 +221,12 @@ interface AppointmentDto {
   client: string;
   client_email: string | null;
   client_phone: string | null;
+  carer_id: string | null;
   carer: string;
   service: string;
   service_slug: string | null;
   starts_at: string;
+  iso_date: string;
   day: string;
   day_label: string;
   date_label: string;
@@ -235,6 +237,8 @@ interface AppointmentDto {
   suburb: string;
   status: string;
   status_label: string;
+  rejection_reason: string | null;
+  team_rejection_reason: string | null;
   notes: string | null;
   source: string;
   pending_change_request: AdminPendingChangeRequestDto | null;
@@ -287,18 +291,24 @@ function mapAppointment(raw: AppointmentDto): AdminAppointment {
   const mappedStatus = mapAppointmentStatus(raw.status, raw.status_label);
   return {
     id: raw.id,
+    isoDate: raw.iso_date,
+    startsAt: raw.starts_at,
     day: raw.day,
     dateLabel: raw.date_label,
     time: raw.time,
     duration: raw.duration,
+    durationMinutes: raw.duration_minutes,
     client: raw.client,
     clientEmail: raw.client_email,
     clientPhone: raw.client_phone,
     suburb: raw.suburb,
     service: raw.service,
+    carerId: raw.carer_id,
     carer: raw.carer,
     status: mappedStatus.status,
     statusCode: mappedStatus.code,
+    rejectionReason: raw.rejection_reason,
+    teamRejectionReason: raw.team_rejection_reason ?? null,
     notes: raw.notes,
     source:
       raw.source === "public"
@@ -890,13 +900,31 @@ export async function listAppointments(range?: {
 
 export async function confirmAppointment(
   id: string,
+  carerId: string,
 ): Promise<{ appointment: AdminAppointment; emailQueued: boolean }> {
   const raw = await apiRequest<{
     appointment: AppointmentDto;
     email_queued: boolean;
   }>(`/admin/appointments/${encodeURIComponent(id)}/status`, {
     method: "PATCH",
-    body: JSON.stringify({ status: "confirmed" }),
+    body: JSON.stringify({ status: "confirmed", carer_id: carerId }),
+  });
+  return {
+    appointment: mapAppointment(raw.appointment),
+    emailQueued: raw.email_queued,
+  };
+}
+
+export async function rejectAppointment(
+  id: string,
+  reason: string,
+): Promise<{ appointment: AdminAppointment; emailQueued: boolean }> {
+  const raw = await apiRequest<{
+    appointment: AppointmentDto;
+    email_queued: boolean;
+  }>(`/admin/appointments/${encodeURIComponent(id)}/reject`, {
+    method: "PATCH",
+    body: JSON.stringify({ reason }),
   });
   return {
     appointment: mapAppointment(raw.appointment),
@@ -1047,7 +1075,11 @@ interface AdminCarerDto {
   id: string;
   name: string;
   role: string;
+  email: string | null;
   is_active: boolean;
+  invitation_status: "pending" | "accepted";
+  invited_at: string | null;
+  accepted_at: string | null;
   active_clients: number;
   upcoming_visits: number;
   created_at: string;
@@ -1059,7 +1091,11 @@ function mapAdminCarer(raw: AdminCarerDto): AdminCarer {
     id: raw.id,
     name: raw.name,
     role: raw.role,
+    email: raw.email,
     isActive: raw.is_active,
+    invitationStatus: raw.invitation_status,
+    invitedAt: raw.invited_at,
+    acceptedAt: raw.accepted_at,
     activeClients: raw.active_clients,
     upcomingVisits: raw.upcoming_visits,
     createdAt: raw.created_at,
@@ -1081,17 +1117,36 @@ export async function listAdminCarers(): Promise<AdminCarersResult> {
 export interface CarerPayload {
   name: string;
   role: string;
+  email: string;
 }
 
-export async function createCarer(input: CarerPayload): Promise<AdminCarer> {
-  const raw = await apiRequest<{ carer: AdminCarerDto }>("/admin/carers", {
+export async function createCarer(
+  input: CarerPayload,
+): Promise<{ carer: AdminCarer; emailQueued: boolean }> {
+  const raw = await apiRequest<{
+    carer: AdminCarerDto;
+    email_queued: boolean;
+  }>("/admin/carers", {
     method: "POST",
     body: JSON.stringify({
       name: input.name,
       role: input.role,
+      email: input.email,
     }),
   });
-  return mapAdminCarer(raw.carer);
+  return { carer: mapAdminCarer(raw.carer), emailQueued: raw.email_queued };
+}
+
+export async function resendCarerInvite(
+  id: string,
+): Promise<{ carer: AdminCarer; emailQueued: boolean }> {
+  const raw = await apiRequest<{
+    carer: AdminCarerDto;
+    email_queued: boolean;
+  }>(`/admin/carers/${encodeURIComponent(id)}/invite`, {
+    method: "POST",
+  });
+  return { carer: mapAdminCarer(raw.carer), emailQueued: raw.email_queued };
 }
 
 export interface UpdateCarerPayload {

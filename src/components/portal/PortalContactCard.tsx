@@ -56,7 +56,7 @@ export default function PortalContactCard({
     setError(null);
     const nextErrors: Record<string, string> = {};
     if (!phone.trim()) nextErrors.phone = "Enter a contact phone number.";
-    if (!suburb.trim()) nextErrors.suburb = "Enter your suburb.";
+    if (!suburb.trim()) nextErrors.suburb = "Enter your location.";
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
@@ -116,7 +116,7 @@ export default function PortalContactCard({
       {editing ? (
         <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
           <p className="rounded-lg border border-[#dbe6e1] bg-[#f3f8f5] px-3 py-2.5 text-[11.5px] leading-relaxed text-[#496059]">
-            Updates to your phone number and suburb are shared with our care
+            Updates to your phone number and location are shared with our care
             team.
           </p>
 
@@ -149,7 +149,7 @@ export default function PortalContactCard({
 
           <div>
             <label htmlFor={`${idPrefix}-suburb`} className={portalLabelClass}>
-              Suburb
+              Location
             </label>
             <input
               id={`${idPrefix}-suburb`}
@@ -240,7 +240,7 @@ export default function PortalContactCard({
               </dd>
             </div>
             <div className="flex items-baseline justify-between gap-4 py-2.5">
-              <dt className="text-[12px] text-[#6b7872]">Suburb</dt>
+              <dt className="text-[12px] text-[#6b7872]">Location</dt>
               <dd className="flex items-center gap-1.5 text-right text-[13px] text-[#23352f]">
                 <PortalIcon
                   name="pin"

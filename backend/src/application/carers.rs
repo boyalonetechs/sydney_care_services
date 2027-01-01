@@ -1,5 +1,10 @@
+use crate::application::auth::StaffUser;
+use crate::application::team::{log_audit, queue_invitation_email};
+use crate::config::Config;
+use crate::domain::is_valid_email;
 use crate::error::AppError;
 use chrono::{DateTime, Utc};
+use serde_json::json;
 use sqlx::PgPool;
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -8,7 +13,11 @@ const CARER_SELECT: &str = r#"
 SELECT k.id,
        k.name,
        k.role,
+       k.email,
        k.is_active,
+       k.invitation_status,
+       k.invited_at,
+       k.accepted_at,
        (SELECT COUNT(*)::bigint
         FROM clients c
         WHERE c.carer_id = k.id AND c.status = 'active') AS active_clients,
@@ -27,7 +36,11 @@ pub struct CarerDetailRecord {
     pub id: Uuid,
     pub name: String,
     pub role: String,
+    pub email: Option<String>,
     pub is_active: bool,
+    pub invitation_status: String,
+    pub invited_at: Option<DateTime<Utc>>,
+    pub accepted_at: Option<DateTime<Utc>>,
     pub active_clients: i64,
     pub upcoming_visits: i64,
     pub created_at: DateTime<Utc>,
@@ -37,6 +50,7 @@ pub struct CarerDetailRecord {
 pub struct CarerInput {
     pub name: String,
     pub role: String,
+    pub email: String,
 }
 
 pub struct UpdateCarerInput {
@@ -50,6 +64,7 @@ struct ExistingCarer {
     name: String,
     role: String,
     is_active: bool,
+    invitation_status: String,
 }
 
 fn normalize_spaces(value: &str) -> String {
@@ -97,10 +112,34 @@ fn validate_fields(name: &str, role: &str) -> Result<(String, String), AppError>
     }
 }
 
+fn validate_email(email: &str) -> Result<String, AppError> {
+    let email = email.trim().to_lowercase();
+    if email.is_empty() {
+        return Err(AppError::validation_fields(BTreeMap::from([(
+            "email".to_string(),
+            "Enter the team member's email address.".to_string(),
+        )])));
+    }
+    if email.chars().count() > 254 || !is_valid_email(&email) {
+        return Err(AppError::validation_fields(BTreeMap::from([(
+            "email".to_string(),
+            "Must be a valid email address.".to_string(),
+        )])));
+    }
+    Ok(email)
+}
+
 fn name_conflict() -> AppError {
     AppError::validation_fields(BTreeMap::from([(
         "name".to_string(),
         "A team member with this name already exists.".to_string(),
+    )]))
+}
+
+fn email_conflict() -> AppError {
+    AppError::validation_fields(BTreeMap::from([(
+        "email".to_string(),
+        "A team member with this email already exists.".to_string(),
     )]))
 }
 
@@ -109,6 +148,13 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
         error,
         sqlx::Error::Database(db_error) if db_error.code().as_deref() == Some("23505")
     )
+}
+
+fn unique_constraint(error: &sqlx::Error) -> Option<&str> {
+    match error {
+        sqlx::Error::Database(db_error) => db_error.constraint(),
+        _ => None,
+    }
 }
 
 pub async fn list(pool: &PgPool) -> Result<Vec<CarerDetailRecord>, AppError> {
@@ -130,41 +176,139 @@ pub async fn get(pool: &PgPool, id: Uuid) -> Result<CarerDetailRecord, AppError>
         .ok_or_else(|| AppError::not_found("Team member not found."))
 }
 
-pub async fn create(pool: &PgPool, input: CarerInput) -> Result<CarerDetailRecord, AppError> {
+pub async fn create(
+    pool: &PgPool,
+    config: &Config,
+    input: CarerInput,
+    actor: &StaffUser,
+) -> Result<(CarerDetailRecord, bool), AppError> {
     let (name, role) = validate_fields(&input.name, &input.role)?;
+    let email = validate_email(&input.email)?;
     let mut tx = pool.begin().await?;
 
-    let duplicate: bool = sqlx::query_scalar(
+    let duplicate_name: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM carers WHERE lower(name) = lower($1))",
     )
     .bind(&name)
     .fetch_one(&mut *tx)
     .await?;
-    if duplicate {
+    if duplicate_name {
         return Err(name_conflict());
+    }
+
+    let duplicate_email: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM carers WHERE lower(email) = lower($1))",
+    )
+    .bind(&email)
+    .fetch_one(&mut *tx)
+    .await?;
+    if duplicate_email {
+        return Err(email_conflict());
     }
 
     let id = Uuid::now_v7();
     let insert = sqlx::query(
         r#"
-        INSERT INTO carers (id, name, role, is_active)
-        VALUES ($1, $2, $3, TRUE)
+        INSERT INTO carers (
+            id, name, role, email, is_active, invitation_status, invited_at
+        )
+        VALUES ($1, $2, $3, $4, FALSE, 'pending', NOW())
         "#,
     )
     .bind(id)
     .bind(&name)
     .bind(&role)
+    .bind(&email)
     .execute(&mut *tx)
     .await;
 
     match insert {
         Ok(_) => {}
-        Err(error) if is_unique_violation(&error) => return Err(name_conflict()),
+        Err(error) if is_unique_violation(&error) => {
+            if unique_constraint(&error)
+                .map(|constraint| constraint.contains("email"))
+                .unwrap_or(false)
+            {
+                return Err(email_conflict());
+            }
+            return Err(name_conflict());
+        }
         Err(error) => return Err(error.into()),
     }
 
+    let email_queued =
+        queue_invitation_email(&mut tx, config, id, &name, &role, &email).await?;
+    log_audit(
+        &mut tx,
+        Some(id),
+        Some(actor.id),
+        None,
+        "invitation_sent",
+        json!({
+            "email": email,
+            "role": role,
+        }),
+    )
+    .await?;
+
     tx.commit().await?;
-    get(pool, id).await
+    let carer = get(pool, id).await?;
+    Ok((carer, email_queued))
+}
+
+pub async fn resend_invitation(
+    pool: &PgPool,
+    config: &Config,
+    id: Uuid,
+    actor: &StaffUser,
+) -> Result<(CarerDetailRecord, bool), AppError> {
+    let mut tx = pool.begin().await?;
+    #[derive(sqlx::FromRow)]
+    struct PendingInviteRow {
+        name: String,
+        role: String,
+        email: Option<String>,
+        invitation_status: String,
+    }
+    let row = sqlx::query_as::<_, PendingInviteRow>(
+        r#"
+        SELECT name, role, email, invitation_status
+        FROM carers
+        WHERE id = $1
+        FOR UPDATE
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Team member not found."))?;
+
+    if row.invitation_status != "pending" {
+        return Err(AppError::conflict(
+            "Only pending team member invitations can be resent.",
+        ));
+    }
+    let Some(email) = row.email else {
+        return Err(AppError::conflict(
+            "This team member does not have an email address on file.",
+        ));
+    };
+
+    let email_queued =
+        queue_invitation_email(&mut tx, config, id, &row.name, &row.role, &email).await?;
+    log_audit(
+        &mut tx,
+        Some(id),
+        Some(actor.id),
+        None,
+        "invitation_resent",
+        json!({ "email": email }),
+    )
+    .await?;
+
+    tx.commit().await?;
+    let carer = get(pool, id).await?;
+    Ok((carer, email_queued))
 }
 
 pub async fn update(
@@ -181,7 +325,7 @@ pub async fn update(
     let mut tx = pool.begin().await?;
     let existing = sqlx::query_as::<_, ExistingCarer>(
         r#"
-        SELECT name, role, is_active
+        SELECT name, role, is_active, invitation_status
         FROM carers
         WHERE id = $1
         FOR UPDATE
@@ -197,6 +341,11 @@ pub async fn update(
         input.role.as_deref().unwrap_or(&existing.role),
     )?;
     let is_active = input.is_active.unwrap_or(existing.is_active);
+    if existing.invitation_status == "pending" && is_active {
+        return Err(AppError::conflict(
+            "This team member must accept their invitation before being activated.",
+        ));
+    }
 
     let duplicate: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM carers WHERE lower(name) = lower($1) AND id <> $2)",

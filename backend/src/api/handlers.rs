@@ -617,8 +617,37 @@ pub async fn update_appointment_status(
     }
     let id =
         Uuid::parse_str(&identifier).map_err(|_| AppError::not_found("Appointment not found."))?;
-    let (appointment, email_queued) =
-        appointments::confirm(&state.pool, &state.config, id, &user).await?;
+    let (appointment, email_queued) = appointments::confirm(
+        &state.pool,
+        &state.config,
+        id,
+        payload.carer_id,
+        &user,
+    )
+    .await?;
+    let tz = state.config.app_timezone;
+    Ok(Json(AppointmentResponse {
+        appointment: appointment_dto(appointment, tz),
+        email_queued,
+    }))
+}
+
+pub async fn reject_appointment(
+    State(state): State<AppState>,
+    AuthStaff(user): AuthStaff,
+    Path(identifier): Path<String>,
+    ApiJson(payload): ApiJson<RejectAppointmentRequest>,
+) -> Result<Json<AppointmentResponse>, AppError> {
+    let id =
+        Uuid::parse_str(&identifier).map_err(|_| AppError::not_found("Appointment not found."))?;
+    let (appointment, email_queued) = appointments::reject(
+        &state.pool,
+        &state.config,
+        id,
+        &payload.reason,
+        &user,
+    )
+    .await?;
     let tz = state.config.app_timezone;
     Ok(Json(AppointmentResponse {
         appointment: appointment_dto(appointment, tz),
@@ -762,23 +791,42 @@ pub async fn list_carers(
 
 pub async fn create_carer(
     State(state): State<AppState>,
-    _auth: AuthStaff,
+    AuthStaff(user): AuthStaff,
     ApiJson(payload): ApiJson<CreateCarerRequest>,
 ) -> Result<(StatusCode, Json<AdminCarerResponse>), AppError> {
-    let carer = carers::create(
+    let (carer, email_queued) = carers::create(
         &state.pool,
+        &state.config,
         carers::CarerInput {
             name: payload.name,
             role: payload.role,
+            email: payload.email,
         },
+        &user,
     )
     .await?;
     Ok((
         StatusCode::CREATED,
         Json(AdminCarerResponse {
             carer: carer.into(),
+            email_queued,
         }),
     ))
+}
+
+pub async fn resend_carer_invite(
+    State(state): State<AppState>,
+    AuthStaff(user): AuthStaff,
+    Path(identifier): Path<String>,
+) -> Result<Json<AdminCarerResponse>, AppError> {
+    let id = Uuid::parse_str(identifier.trim())
+        .map_err(|_| AppError::not_found("Team member not found."))?;
+    let (carer, email_queued) =
+        carers::resend_invitation(&state.pool, &state.config, id, &user).await?;
+    Ok(Json(AdminCarerResponse {
+        carer: carer.into(),
+        email_queued,
+    }))
 }
 
 pub async fn update_carer(
@@ -801,6 +849,7 @@ pub async fn update_carer(
     .await?;
     Ok(Json(AdminCarerResponse {
         carer: carer.into(),
+        email_queued: false,
     }))
 }
 

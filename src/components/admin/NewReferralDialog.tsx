@@ -232,7 +232,7 @@ export default function NewReferralDialog({
 
             <div>
               <label htmlFor="referral-suburb" className={labelClass}>
-                Suburb
+                Location
               </label>
               <input
                 id="referral-suburb"

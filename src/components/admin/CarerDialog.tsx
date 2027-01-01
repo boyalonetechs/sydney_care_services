@@ -9,6 +9,7 @@ import Icon from "./icons";
 export interface CarerFormInput {
   name: string;
   role: string;
+  email: string;
 }
 
 interface CarerDialogProps {
@@ -40,6 +41,7 @@ export default function CarerDialog({
   const [form, setForm] = useState<CarerFormInput>({
     name: carer?.name ?? "",
     role: carer?.role ?? "",
+    email: carer?.email ?? "",
   });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -85,6 +87,14 @@ export default function CarerDialog({
     if (!form.role.trim()) {
       nextErrors.role = "Enter their role or job title.";
     }
+    if (!editing) {
+      const email = form.email.trim();
+      if (!email) {
+        nextErrors.email = "Enter the team member's email address.";
+      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        nextErrors.email = "Enter a valid email address.";
+      }
+    }
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
       return;
@@ -95,6 +105,7 @@ export default function CarerDialog({
       await onSubmit({
         name: form.name.trim(),
         role: form.role.trim(),
+        email: form.email.trim(),
       });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -142,12 +153,12 @@ export default function CarerDialog({
               id="carer-dialog-title"
               className="mt-1 text-[19px] leading-tight font-semibold tracking-[-0.01em] text-admin-ink lg:text-[16.5px] xl:text-[19px]"
             >
-              {editing ? "Edit team member" : "Add a team member"}
+              {editing ? "Edit team member" : "Invite a team member"}
             </h2>
             <p className="mt-1 text-[12px] text-admin-muted lg:text-[10.5px] xl:text-[12px]">
               {editing
                 ? "Update how this carer appears in rostering and client records."
-                : "Add a carer or support worker to the roster directory."}
+                : "They'll receive an email invitation to join the team dashboard."}
             </p>
           </div>
           <button
@@ -213,6 +224,29 @@ export default function CarerDialog({
               </p>
               {fieldError("role")}
             </div>
+
+            {!editing && (
+              <div>
+                <label htmlFor="carer-email" className={labelClass}>
+                  Email address <span className="text-[#b54708]">*</span>
+                </label>
+                <input
+                  id="carer-email"
+                  type="email"
+                  required
+                  autoComplete="off"
+                  maxLength={254}
+                  value={form.email}
+                  onChange={update("email")}
+                  placeholder="name@example.com"
+                  className={inputClass}
+                />
+                <p className="mt-1 text-[11px] leading-snug text-admin-muted lg:text-[10px] xl:text-[11px]">
+                  Their invitation link will be sent to this address.
+                </p>
+                {fieldError("email")}
+              </div>
+            )}
           </div>
 
           {submitError && (
@@ -228,7 +262,7 @@ export default function CarerDialog({
             <p className="text-[11px] leading-snug text-admin-muted sm:mr-auto lg:text-[10px] xl:text-[11px]">
               {editing
                 ? "Changes apply immediately across the dashboard."
-                : "New team members start active and available for rostering."}
+                : "New team members stay pending until they accept their invitation."}
             </p>
             <button
               type="button"
@@ -246,10 +280,10 @@ export default function CarerDialog({
               {submitting
                 ? editing
                   ? "Saving..."
-                  : "Adding..."
+                  : "Sending..."
                 : editing
                   ? "Save changes"
-                  : "Add team member"}
+                  : "Send invitation"}
               <Icon
                 name="arrowRight"
                 className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"

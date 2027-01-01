@@ -60,18 +60,24 @@ export interface AdminPendingChangeRequest {
 
 export interface AdminAppointment {
   id: string;
+  isoDate: string;
+  startsAt: string;
   day: string;
   dateLabel: string;
   time: string;
   duration: string;
+  durationMinutes: number;
   client: string;
   clientEmail: string | null;
   clientPhone: string | null;
   suburb: string;
   service: string;
+  carerId: string | null;
   carer: string;
   status: AppointmentStatus;
   statusCode: AppointmentStatusCode;
+  rejectionReason: string | null;
+  teamRejectionReason: string | null;
   notes: string | null;
   source: "admin" | "public" | "portal";
   pendingChangeRequest: AdminPendingChangeRequest | null;
@@ -100,11 +106,17 @@ export interface AdminClient {
   joined: string;
 }
 
+export type InvitationStatus = "pending" | "accepted";
+
 export interface AdminCarer {
   id: string;
   name: string;
   role: string;
+  email: string | null;
   isActive: boolean;
+  invitationStatus: InvitationStatus;
+  invitedAt: string | null;
+  acceptedAt: string | null;
   activeClients: number;
   upcomingVisits: number;
   createdAt: string;

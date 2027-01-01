@@ -280,7 +280,7 @@ pub async fn create_referral(
     if suburb.chars().count() > 100 {
         errors.insert(
             "suburb".to_string(),
-            "Suburb must be 100 characters or fewer.".to_string(),
+            "Location must be 100 characters or fewer.".to_string(),
         );
     }
 

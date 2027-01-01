@@ -127,7 +127,14 @@ pub async fn get_dashboard(pool: &PgPool, config: &Config) -> Result<DashboardDa
     let all_referrals = referrals::list(pool, None, None).await?;
     let recent_referrals = all_referrals.into_iter().take(5).collect();
 
-    let week = appointments::list(pool, config, None, None, None).await?;
+    let week = appointments::list(
+        pool,
+        config,
+        Some(monday),
+        Some(monday + Duration::days(6)),
+        None,
+    )
+    .await?;
     let today_visits: Vec<AppointmentRecord> = week
         .appointments
         .iter()

@@ -9,7 +9,6 @@ import {
   type AdminNotification,
   type AdminReferral,
   type AdminView,
-  type AppointmentDay,
   type ReferralStatus,
   type ReferralStatusCode,
 } from "@/data/admin";
@@ -18,7 +17,6 @@ import {
   confirmAppointment as confirmAppointmentRequest,
   createAppointment as createAppointmentRequest,
   createCarer as createCarerRequest,
-  createReferral,
   errorMessage,
   getAdminServices,
   getAppointmentOptions,
@@ -34,6 +32,8 @@ import {
   markAllNotificationsRead,
   markMessageHandled,
   markNotificationRead,
+  rejectAppointment as rejectAppointmentRequest,
+  resendCarerInvite as resendCarerInviteRequest,
   resolveAppointmentChangeRequest,
   sendReferralMessage,
   updateCarer as updateCarerRequest,
@@ -49,13 +49,12 @@ import {
 } from "@/lib/api";
 import AdminSidebar from "./AdminSidebar";
 import AppointmentsView from "./AppointmentsView";
-import type { CarerFormInput } from "./CarerDialog";
+import CarerDialog, { type CarerFormInput } from "./CarerDialog";
 import ClientsView from "./ClientsView";
 import ContentView from "./ContentView";
 import Icon, { type IconName } from "./icons";
 import MessagesView from "./MessagesView";
 import type { NewAppointmentInput } from "./NewAppointmentDialog";
-import NewReferralDialog, { type NewReferralInput } from "./NewReferralDialog";
 import OverviewView from "./OverviewView";
 import ReferralsView from "./ReferralsView";
 import ServicesView from "./ServicesView";
@@ -144,11 +143,8 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [referrals, setReferrals] = useState<AdminReferral[]>([]);
   const [appointments, setAppointments] = useState<AdminAppointment[]>([]);
-  const [appointmentDays, setAppointmentDays] = useState<AppointmentDay[]>([]);
-  const [appointmentFrom, setAppointmentFrom] = useState<string | undefined>(
-    undefined,
-  );
-  const [weekLabel, setWeekLabel] = useState("");
+  const [appointmentFrom, setAppointmentFrom] = useState("");
+  const [appointmentTo, setAppointmentTo] = useState("");
   const [clientsResult, setClientsResult] = useState<ClientListResult | null>(
     null,
   );
@@ -177,11 +173,18 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
 
   useEffect(() => {
     let cancelled = false;
+    const appointmentRange =
+      appointmentFrom || appointmentTo
+        ? {
+            from: appointmentFrom || undefined,
+            to: appointmentTo || undefined,
+          }
+        : undefined;
 
     Promise.all([
       getDashboard(),
       listReferrals(),
-      listAppointments(appointmentFrom ? { from: appointmentFrom } : undefined),
+      listAppointments(appointmentRange),
       listClients(),
       listAdminCarers(),
       getAdminServices(),
@@ -207,8 +210,6 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
           setDashboard(dashboardData);
           setReferrals(referralsData.referrals);
           setAppointments(appointmentsData.appointments);
-          setAppointmentDays(appointmentsData.days);
-          setWeekLabel(appointmentsData.weekLabel);
           setClientsResult(clientsData);
           setCarersResult(carersData);
           setServicesResult(servicesData);
@@ -235,7 +236,7 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
     return () => {
       cancelled = true;
     };
-  }, [reloadToken, router, appointmentFrom]);
+  }, [reloadToken, router, appointmentFrom, appointmentTo]);
 
   useEffect(() => {
     if (!toast) return;
@@ -352,59 +353,12 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
     }
   };
 
-  const handleAddReferral = async (input: NewReferralInput): Promise<void> => {
+  const handleConfirmAppointment = async (
+    id: string,
+    carerId: string,
+  ): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const result = await createReferral({
-        clientName: input.client,
-        phone: input.phone,
-        contactEmail: input.contactEmail || undefined,
-        suburb: input.suburb,
-        service: input.service,
-        referrer: input.referrer,
-        note: input.note,
-      });
-      const created = result.referral;
-      setReferrals((previous) => [
-        created,
-        ...previous.filter((referral) => referral.id !== created.id),
-      ]);
-      setDashboard((previous) =>
-        previous
-          ? {
-              ...previous,
-              newReferralsTotal: previous.newReferralsTotal + 1,
-              newReferralCount: previous.newReferralCount + 1,
-              recentReferrals: [
-                created,
-                ...previous.recentReferrals,
-              ].slice(0, 5),
-            }
-          : previous,
-      );
-      setModalOpen(false);
-      setQuery("");
-      setReferralFilter("All");
-      setView("referrals");
-      setMobileNavOpen(false);
-      setNotificationsOpen(false);
-      refreshData();
-      showToast(
-        `Referral ${created.ref} added for ${input.client}${result.emailQueued ? " · acknowledgement email queued" : ""}`,
-        "success",
-      );
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        router.replace("/admin/login");
-        router.refresh();
-        return;
-      }
-      throw error;
-    }
-  };
-
-  const handleConfirmAppointment = async (id: string): Promise<boolean> => {
-    try {
-      const result = await confirmAppointmentRequest(id);
+      const result = await confirmAppointmentRequest(id, carerId);
       setAppointments((previous) =>
         previous.map((appointment) =>
           appointment.id === id ? result.appointment : appointment,
@@ -424,14 +378,49 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
       );
       refreshData();
       showToast(
-        `Visit confirmed for ${result.appointment.client}${result.emailQueued ? " · confirmation email queued" : ""}`,
+        `Visit confirmed for ${result.appointment.client} with ${result.appointment.carer}${result.emailQueued ? " · confirmation email queued" : ""}`,
         "success",
       );
-      return true;
+      return { ok: true };
     } catch (error) {
       const message = handleUnauthorizedOrMessage(error);
       if (message) showToast(message, "error");
-      return false;
+      return { ok: false, error: message ?? undefined };
+    }
+  };
+
+  const handleRejectAppointment = async (
+    id: string,
+    reason: string,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const result = await rejectAppointmentRequest(id, reason);
+      setAppointments((previous) =>
+        previous.map((appointment) =>
+          appointment.id === id ? result.appointment : appointment,
+        ),
+      );
+      setDashboard((previous) =>
+        previous
+          ? {
+              ...previous,
+              todayVisits: previous.todayVisits.map((visit) =>
+                visit.id === id ? result.appointment : visit,
+              ),
+              pendingVisits: Math.max(0, previous.pendingVisits - 1),
+            }
+          : previous,
+      );
+      refreshData();
+      showToast(
+        `Appointment rejected for ${result.appointment.client}${result.emailQueued ? " · client email queued" : ""}`,
+        "success",
+      );
+      return { ok: true };
+    } catch (error) {
+      const message = handleUnauthorizedOrMessage(error);
+      if (message) showToast(message, "error");
+      return { ok: false, error: message ?? undefined };
     }
   };
 
@@ -465,8 +454,9 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
     }
   };
 
-  const handleAppointmentWeekChange = (from?: string) => {
-    setAppointmentFrom(from || undefined);
+  const handleAppointmentDateFilterChange = (from: string, to: string) => {
+    setAppointmentFrom(from);
+    setAppointmentTo(to);
   };
 
   const handleCreateAppointment = async (
@@ -553,17 +543,25 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
     input: CarerFormInput,
   ): Promise<void> => {
     try {
-      const carer = id
-        ? await updateCarerRequest(id, {
-            name: input.name,
-            role: input.role,
-          })
-        : await createCarerRequest(input);
-      syncCarerState(carer);
+      if (id) {
+        const carer = await updateCarerRequest(id, {
+          name: input.name,
+          role: input.role,
+        });
+        syncCarerState(carer);
+        showToast(`${carer.name} updated`, "success");
+        return;
+      }
+      const result = await createCarerRequest({
+        name: input.name,
+        role: input.role,
+        email: input.email,
+      });
+      syncCarerState(result.carer);
       showToast(
-        id
-          ? `${carer.name} updated`
-          : `${carer.name} added to the care team`,
+        result.emailQueued
+          ? `Invitation sent to ${result.carer.email ?? input.email}`
+          : `${result.carer.name} added as pending`,
         "success",
       );
     } catch (error) {
@@ -573,6 +571,26 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
         return;
       }
       throw error;
+    }
+  };
+
+  const handleResendCarerInvite = async (
+    carer: AdminCarer,
+  ): Promise<boolean> => {
+    try {
+      const result = await resendCarerInviteRequest(carer.id);
+      syncCarerState(result.carer);
+      showToast(
+        result.emailQueued
+          ? `Invitation re-sent to ${result.carer.email ?? carer.email ?? carer.name}`
+          : `Invitation refreshed for ${carer.name}`,
+        "success",
+      );
+      return true;
+    } catch (error) {
+      const message = handleUnauthorizedOrMessage(error);
+      if (message) showToast(message, "error");
+      return false;
     }
   };
 
@@ -945,14 +963,14 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
                   setModalOpen(true);
                   setNotificationsOpen(false);
                 }}
-                aria-label="New referral"
+                aria-label="New member"
                 className="inline-flex h-9 w-9 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] bg-brand-dark px-0 text-[12px] font-semibold text-white transition-colors hover:bg-brand-darkHover sm:w-auto sm:px-3.5 lg:h-8 lg:px-3 lg:text-[11px] xl:h-9 xl:px-3.5 xl:text-[12px]"
               >
                 <Icon
                   name="plus"
                   className="h-4 w-4 lg:h-3.5 lg:w-3.5 xl:h-4 xl:w-4"
                 />
-                <span className="hidden sm:inline">New referral</span>
+                <span className="hidden sm:inline">New member</span>
               </button>
 
               <div className="hidden items-center gap-2.5 border-l border-admin-border pl-3 lg:flex">
@@ -996,12 +1014,13 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
           {view === "appointments" && (
             <AppointmentsView
               appointments={appointments}
-              days={appointmentDays}
-              weekLabel={weekLabel}
               options={appointmentOptions}
+              fromDate={appointmentFrom}
+              toDate={appointmentTo}
+              onDateFilterChange={handleAppointmentDateFilterChange}
               onConfirm={handleConfirmAppointment}
+              onReject={handleRejectAppointment}
               onCreate={handleCreateAppointment}
-              onWeekChange={handleAppointmentWeekChange}
               onResolveChangeRequest={handleResolveChangeRequest}
             />
           )}
@@ -1026,6 +1045,7 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
               carers={carersResult.carers}
               onSave={handleSaveCarer}
               onSetActive={handleSetCarerActive}
+              onResendInvite={handleResendCarerInvite}
             />
           )}
 
@@ -1052,10 +1072,12 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
       </div>
 
       {modalOpen && (
-        <NewReferralDialog
+        <CarerDialog
           onClose={closeModal}
-          onSubmit={handleAddReferral}
-          serviceOptions={servicesResult?.services.map((service) => service.title)}
+          onSubmit={async (input) => {
+            await handleSaveCarer(null, input);
+            closeModal();
+          }}
         />
       )}
 

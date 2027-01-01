@@ -6,21 +6,22 @@ import CarerDialog, { type CarerFormInput } from "./CarerDialog";
 import Icon from "./icons";
 import { Avatar, Card, Pill, ViewHeader, cn } from "./AdminUi";
 
-type TeamFilter = "All" | "Active" | "Inactive";
+type TeamFilter = "All" | "Active" | "Pending" | "Inactive";
 
-const FILTERS: TeamFilter[] = ["All", "Active", "Inactive"];
+const FILTERS: TeamFilter[] = ["All", "Active", "Pending", "Inactive"];
 
 interface TeamViewProps {
   carers: AdminCarer[];
   onSave: (id: string | null, input: CarerFormInput) => Promise<void>;
   onSetActive: (carer: AdminCarer, isActive: boolean) => Promise<boolean>;
+  onResendInvite: (carer: AdminCarer) => Promise<boolean>;
 }
 
-function formatUpdated(value: string) {
+function formatDateLabel(value: string, prefix: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   try {
-    return `Updated ${new Intl.DateTimeFormat("en-AU", {
+    return `${prefix} ${new Intl.DateTimeFormat("en-AU", {
       day: "numeric",
       month: "short",
       timeZone: "Australia/Sydney",
@@ -154,6 +155,7 @@ export default function TeamView({
   carers,
   onSave,
   onSetActive,
+  onResendInvite,
 }: TeamViewProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<TeamFilter>("All");
@@ -164,7 +166,12 @@ export default function TeamView({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const activeCount = carers.filter((carer) => carer.isActive).length;
-  const inactiveCount = carers.length - activeCount;
+  const pendingCount = carers.filter(
+    (carer) => carer.invitationStatus === "pending",
+  ).length;
+  const inactiveCount = carers.filter(
+    (carer) => !carer.isActive && carer.invitationStatus === "accepted",
+  ).length;
   const activeClientsTotal = carers.reduce(
     (sum, carer) => sum + carer.activeClients,
     0,
@@ -178,8 +185,12 @@ export default function TeamView({
   const filtered = carers.filter((carer) => {
     const matchesStatus =
       filter === "All" ||
-      (filter === "Active" ? carer.isActive : !carer.isActive);
-    const haystack = `${carer.name} ${carer.role}`.toLowerCase();
+      (filter === "Active"
+        ? carer.isActive
+        : filter === "Pending"
+          ? carer.invitationStatus === "pending"
+          : !carer.isActive && carer.invitationStatus === "accepted");
+    const haystack = `${carer.name} ${carer.role} ${carer.email ?? ""}`.toLowerCase();
     return matchesStatus && haystack.includes(normalizedQuery);
   });
 
@@ -198,11 +209,11 @@ export default function TeamView({
       icon: "users" as const,
     },
     {
-      label: "Inactive",
-      value: inactiveCount,
-      note: "Hidden from new assignments",
-      tone: "bg-[#f2f4f7] text-[#344054]",
-      icon: "clock" as const,
+      label: "Pending invites",
+      value: pendingCount,
+      note: "Awaiting invitation acceptance",
+      tone: "bg-[#fffaeb] text-[#b54708]",
+      icon: "mail" as const,
     },
     {
       label: "Active clients",
@@ -241,6 +252,13 @@ export default function TeamView({
     setBusyId(null);
   };
 
+  const handleResendInvite = async (carer: AdminCarer) => {
+    if (busyId) return;
+    setBusyId(carer.id);
+    await onResendInvite(carer);
+    setBusyId(null);
+  };
+
   return (
     <div className="space-y-5 lg:space-y-4 xl:space-y-5">
       <ViewHeader
@@ -257,7 +275,7 @@ export default function TeamView({
               name="plus"
               className="h-4 w-4 lg:h-3.5 lg:w-3.5 xl:h-4 xl:w-4"
             />
-            Add team member
+            Invite team member
           </button>
         }
       />
@@ -308,7 +326,9 @@ export default function TeamView({
                   ? carers.length
                   : entry === "Active"
                     ? activeCount
-                    : inactiveCount;
+                    : entry === "Pending"
+                      ? pendingCount
+                      : inactiveCount;
               return (
                 <button
                   key={entry}
@@ -394,10 +414,27 @@ export default function TeamView({
                       <p className="mt-1 text-[11.5px] text-admin-muted lg:mt-0.5 lg:text-[10px] xl:mt-1 xl:text-[11.5px]">
                         {carer.role}
                       </p>
+                      {carer.email && (
+                        <p className="mt-1 truncate text-[10.5px] text-admin-faint lg:mt-0.5 lg:text-[9.5px] xl:mt-1 xl:text-[10.5px]">
+                          {carer.email}
+                        </p>
+                      )}
                     </div>
                   </div>
-                  <Pill tone={carer.isActive ? "sage" : "neutral"}>
-                    {carer.isActive ? "Active" : "Inactive"}
+                  <Pill
+                    tone={
+                      carer.invitationStatus === "pending"
+                        ? "gold"
+                        : carer.isActive
+                          ? "sage"
+                          : "neutral"
+                    }
+                  >
+                    {carer.invitationStatus === "pending"
+                      ? "Invited"
+                      : carer.isActive
+                        ? "Active"
+                        : "Inactive"}
                   </Pill>
                 </div>
 
@@ -425,17 +462,26 @@ export default function TeamView({
                   </div>
                 </dl>
 
-                {!carer.isActive && (
-                  <p className="mt-3 rounded-[7px] border border-admin-border bg-white px-3 py-2 text-[11px] leading-snug text-admin-muted lg:mt-2.5 lg:px-2.5 lg:py-1.5 lg:text-[10px] xl:mt-3 xl:px-3 xl:py-2 xl:text-[11px]">
-                    Not available for new assignments. Existing records remain
-                    linked.
+                {carer.invitationStatus === "pending" ? (
+                  <p className="mt-3 rounded-[7px] border border-[#fedf89] bg-[#fffaf0] px-3 py-2 text-[11px] leading-snug text-[#93370d] lg:mt-2.5 lg:px-2.5 lg:py-1.5 lg:text-[10px] xl:mt-3 xl:px-3 xl:py-2 xl:text-[11px]">
+                    Invitation sent · pending acceptance. They can&apos;t be
+                    assigned visits until they join.
                   </p>
+                ) : (
+                  !carer.isActive && (
+                    <p className="mt-3 rounded-[7px] border border-admin-border bg-white px-3 py-2 text-[11px] leading-snug text-admin-muted lg:mt-2.5 lg:px-2.5 lg:py-1.5 lg:text-[10px] xl:mt-3 xl:px-3 xl:py-2 xl:text-[11px]">
+                      Not available for new assignments. Existing records
+                      remain linked.
+                    </p>
+                  )
                 )}
 
                 <div className="mt-4 flex flex-1 flex-col justify-end lg:mt-3.5 xl:mt-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-admin-divider pt-3.5 lg:pt-3 xl:pt-3.5">
                     <span className="text-[10.5px] text-admin-muted lg:text-[9.5px] xl:text-[10.5px]">
-                      {formatUpdated(carer.updatedAt)}
+                      {carer.invitationStatus === "pending" && carer.invitedAt
+                        ? formatDateLabel(carer.invitedAt, "Invited")
+                        : formatDateLabel(carer.updatedAt, "Updated")}
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -451,7 +497,17 @@ export default function TeamView({
                         />
                         Edit
                       </button>
-                      {carer.isActive ? (
+                      {carer.invitationStatus === "pending" ? (
+                        <button
+                          type="button"
+                          onClick={() => handleResendInvite(carer)}
+                          disabled={updating}
+                          aria-label={`Resend invitation to ${carer.name}`}
+                          className="inline-flex h-7 cursor-pointer items-center rounded-[6px] border border-admin-border-strong bg-white px-2.5 text-[10.5px] font-semibold text-brand-dark transition-colors hover:bg-admin-subtle disabled:cursor-default disabled:opacity-50 lg:h-6 lg:px-2 lg:text-[9.5px] xl:h-7 xl:px-2.5 xl:text-[10.5px]"
+                        >
+                          {updating ? "Sending..." : "Resend invite"}
+                        </button>
+                      ) : carer.isActive ? (
                         <button
                           type="button"
                           onClick={() => setDeactivating(carer)}
@@ -494,7 +550,7 @@ export default function TeamView({
           </p>
           <p className="mt-1 max-w-[340px] text-[12px] leading-relaxed text-admin-muted lg:text-[11px] xl:text-[12px]">
             {carers.length === 0
-              ? "Add carers and support workers so they can be assigned to client visits."
+              ? "Invite carers and support workers so they can accept visits from their team dashboard."
               : "Try a different name or role, or clear the filters to see the full team directory."}
           </p>
           {carers.length === 0 ? (
@@ -507,7 +563,7 @@ export default function TeamView({
                 name="plus"
                 className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
               />
-              Add team member
+              Invite team member
             </button>
           ) : (
             hasFilters && (

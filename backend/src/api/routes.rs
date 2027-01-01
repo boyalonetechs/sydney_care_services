@@ -1,4 +1,4 @@
-use crate::api::{handlers, portal_handlers};
+use crate::api::{handlers, portal_handlers, team_handlers};
 use crate::error::AppError;
 use crate::state::AppState;
 use axum::extract::DefaultBodyLimit;
@@ -58,6 +58,20 @@ pub fn build_app(state: AppState) -> Router {
             "/portal/appointments/{identifier}/change-requests",
             post(portal_handlers::create_change_request),
         )
+        // Team member portal (separate session cookie from staff and clients)
+        .route("/team/auth/accept", post(team_handlers::accept_invitation))
+        .route("/team/auth/login", post(team_handlers::login))
+        .route("/team/auth/me", get(team_handlers::me))
+        .route("/team/auth/logout", post(team_handlers::logout))
+        .route("/team/dashboard", get(team_handlers::dashboard))
+        .route(
+            "/team/appointments/{identifier}/accept",
+            post(team_handlers::accept_appointment),
+        )
+        .route(
+            "/team/appointments/{identifier}/reject",
+            post(team_handlers::reject_appointment),
+        )
         // Staff auth
         .route("/auth/login", post(handlers::login))
         .route("/auth/logout", post(handlers::logout))
@@ -92,6 +106,10 @@ pub fn build_app(state: AppState) -> Router {
             patch(handlers::update_appointment_status),
         )
         .route(
+            "/admin/appointments/{identifier}/reject",
+            patch(handlers::reject_appointment),
+        )
+        .route(
             "/admin/appointments/{identifier}/change-requests/{request_id}",
             patch(handlers::resolve_appointment_change_request),
         )
@@ -112,6 +130,10 @@ pub fn build_app(state: AppState) -> Router {
             get(handlers::list_carers).post(handlers::create_carer),
         )
         .route("/admin/carers/{identifier}", patch(handlers::update_carer))
+        .route(
+            "/admin/carers/{identifier}/invite",
+            post(handlers::resend_carer_invite),
+        )
         // Admin notifications
         .route("/admin/notifications", get(handlers::list_notifications))
         .route(

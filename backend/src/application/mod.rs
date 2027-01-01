@@ -11,3 +11,4 @@ pub mod outbox;
 pub mod portal;
 pub mod public;
 pub mod referrals;
+pub mod team;

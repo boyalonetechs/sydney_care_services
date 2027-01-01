@@ -13,6 +13,7 @@ use crate::application::portal::{
 use crate::application::referrals::{
     ReferralCounts, ReferralEventRecord, ReferralMessageRecord, ReferralRecord,
 };
+use crate::application::team::{TeamAppointmentRecord, TeamMember};
 use crate::domain::{
     age_from_dob, format_date_label, format_day_code, format_duration_label,
     format_long_date_label, format_received_label, format_relative_time, format_time_label,
@@ -117,6 +118,14 @@ pub struct CreateReferralRequest {
 pub struct UpdateStatusRequest {
     #[serde(default)]
     pub status: String,
+    #[serde(default)]
+    pub carer_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RejectAppointmentRequest {
+    #[serde(default)]
+    pub reason: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -164,6 +173,8 @@ pub struct CreateCarerRequest {
     pub name: String,
     #[serde(default)]
     pub role: String,
+    #[serde(default)]
+    pub email: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -507,10 +518,12 @@ pub struct AppointmentDto {
     pub client: String,
     pub client_email: Option<String>,
     pub client_phone: Option<String>,
+    pub carer_id: Option<Uuid>,
     pub carer: String,
     pub service: String,
     pub service_slug: Option<String>,
     pub starts_at: DateTime<Utc>,
+    pub iso_date: NaiveDate,
     pub day: String,
     pub day_label: String,
     pub date_label: String,
@@ -521,6 +534,8 @@ pub struct AppointmentDto {
     pub suburb: String,
     pub status: String,
     pub status_label: String,
+    pub rejection_reason: Option<String>,
+    pub team_rejection_reason: Option<String>,
     pub notes: Option<String>,
     pub source: String,
     pub pending_change_request: Option<AdminChangeRequestDto>,
@@ -571,10 +586,12 @@ pub fn appointment_dto(record: AppointmentRecord, tz: Tz) -> AppointmentDto {
         client: record.client_name,
         client_email: record.client_email,
         client_phone: record.client_phone,
+        carer_id: record.carer_id,
         carer: record.carer_name,
         service: record.service,
         service_slug: record.service_slug,
         starts_at: record.starts_at,
+        iso_date: local.date_naive(),
         day: format_day_code(record.starts_at, tz),
         day_label: local.format("%A").to_string(),
         date_label: format_date_label(record.starts_at, tz),
@@ -585,6 +602,8 @@ pub fn appointment_dto(record: AppointmentRecord, tz: Tz) -> AppointmentDto {
         suburb: record.suburb,
         status: record.status,
         status_label,
+        rejection_reason: record.rejection_reason,
+        team_rejection_reason: record.team_rejection_reason,
         notes: record.notes,
         source: record.source,
         pending_change_request,
@@ -1030,7 +1049,11 @@ pub struct AdminCarerDto {
     pub id: Uuid,
     pub name: String,
     pub role: String,
+    pub email: Option<String>,
     pub is_active: bool,
+    pub invitation_status: String,
+    pub invited_at: Option<DateTime<Utc>>,
+    pub accepted_at: Option<DateTime<Utc>>,
     pub active_clients: i64,
     pub upcoming_visits: i64,
     pub created_at: DateTime<Utc>,
@@ -1043,7 +1066,11 @@ impl From<CarerDetailRecord> for AdminCarerDto {
             id: value.id,
             name: value.name,
             role: value.role,
+            email: value.email,
             is_active: value.is_active,
+            invitation_status: value.invitation_status,
+            invited_at: value.invited_at,
+            accepted_at: value.accepted_at,
             active_clients: value.active_clients,
             upcoming_visits: value.upcoming_visits,
             created_at: value.created_at,
@@ -1060,6 +1087,7 @@ pub struct AdminCarersResponse {
 #[derive(Debug, Serialize)]
 pub struct AdminCarerResponse {
     pub carer: AdminCarerDto,
+    pub email_queued: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1425,4 +1453,122 @@ pub struct PortalChangeRequestResponse {
 pub struct PortalContactResponse {
     pub contact: PortalContactDto,
     pub message: String,
+}
+
+// ---------- Team member portal ----------
+
+#[derive(Debug, Deserialize)]
+pub struct TeamAcceptInvitationRequest {
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TeamLoginRequest {
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TeamRejectAppointmentRequest {
+    #[serde(default)]
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TeamUserDto {
+    pub id: Uuid,
+    pub name: String,
+    pub role: String,
+    pub email: Option<String>,
+    pub first_name: String,
+}
+
+impl From<TeamMember> for TeamUserDto {
+    fn from(member: TeamMember) -> Self {
+        let first_name = member.first_name();
+        Self {
+            id: member.id,
+            name: member.name,
+            role: member.role,
+            email: member.email,
+            first_name,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct TeamAuthResponse {
+    pub user: TeamUserDto,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TeamAcceptResponse {
+    pub user: TeamUserDto,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TeamAppointmentDto {
+    pub id: Uuid,
+    pub client: String,
+    pub service: String,
+    pub service_slug: Option<String>,
+    pub starts_at: DateTime<Utc>,
+    pub day_label: String,
+    pub date_label: String,
+    pub short_date: String,
+    pub time: String,
+    pub duration: String,
+    pub duration_minutes: i32,
+    pub suburb: String,
+    pub status: String,
+    pub status_label: String,
+    pub can_respond: bool,
+}
+
+pub fn team_appointment_dto(
+    record: TeamAppointmentRecord,
+    tz: Tz,
+    now: DateTime<Utc>,
+) -> TeamAppointmentDto {
+    let local = record.starts_at.with_timezone(&tz);
+    let status_label = AppointmentStatus::from_db(&record.status)
+        .map(|status| status.label().to_string())
+        .unwrap_or_else(|| record.status.clone());
+    let can_respond = record.status == "pending" && record.starts_at > now;
+    TeamAppointmentDto {
+        id: record.id,
+        client: record.client,
+        service: record.service,
+        service_slug: record.service_slug,
+        starts_at: record.starts_at,
+        day_label: local.format("%A").to_string(),
+        date_label: format_date_label(record.starts_at, tz),
+        short_date: local.format("%-d %b").to_string(),
+        time: format_time_label(record.starts_at, tz),
+        duration: format_duration_label(record.duration_minutes),
+        duration_minutes: record.duration_minutes,
+        suburb: record.suburb,
+        status: record.status,
+        status_label,
+        can_respond,
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct TeamDashboardResponse {
+    pub pending: Vec<TeamAppointmentDto>,
+    pub upcoming: Vec<TeamAppointmentDto>,
+    pub past: Vec<TeamAppointmentDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TeamAppointmentResponse {
+    pub appointment: TeamAppointmentDto,
+    pub email_queued: bool,
 }

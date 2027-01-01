@@ -18,7 +18,7 @@ export default function WellnessCtaBanner() {
 
         <div className="mt-7 flex justify-center">
           <Link
-            href="/portal/signup"
+            href="/portal"
             className="inline-flex items-center gap-2.5 rounded-lg bg-brand-dark py-2.5 pr-2.5 pl-4 text-[13.5px] font-medium text-white transition-colors hover:bg-brand-darkHover"
           >
             <span>Book an appointment</span>

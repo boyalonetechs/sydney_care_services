@@ -61,6 +61,7 @@ async function TeamGate() {
       role: string;
       email: string | null;
       first_name: string;
+      avatar_url: string | null;
     };
   } | null;
 
@@ -72,6 +73,7 @@ async function TeamGate() {
     role: data.user.role,
     email: data.user.email,
     firstName: data.user.first_name,
+    avatarUrl: data.user.avatar_url ?? null,
   };
 
   return <TeamDashboard initialUser={user} />;

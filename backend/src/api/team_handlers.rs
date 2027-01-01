@@ -1,9 +1,12 @@
+use crate::api::avatar_support::avatar_image_response;
 use crate::api::dto::*;
 use crate::api::extractors::{cookie_value, ApiJson, AuthTeam};
+use crate::application::avatars;
 use crate::application::team;
 use crate::config::Config;
 use crate::error::AppError;
 use crate::state::AppState;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, HeaderValue};
 use axum::response::{IntoResponse, Response};
@@ -119,6 +122,43 @@ pub async fn me(AuthTeam(member): AuthTeam) -> Json<TeamAuthResponse> {
     Json(TeamAuthResponse {
         user: member.into(),
     })
+}
+
+pub async fn get_avatar(
+    State(state): State<AppState>,
+    AuthTeam(member): AuthTeam,
+) -> Result<Response, AppError> {
+    let bytes = avatars::team_avatar(&state.pool, member.id).await?;
+    avatar_image_response(bytes)
+}
+
+pub async fn upload_avatar(
+    State(state): State<AppState>,
+    AuthTeam(member): AuthTeam,
+    body: Bytes,
+) -> Result<Json<TeamAuthResponse>, AppError> {
+    avatars::update_team_avatar(&state.pool, &member, &body).await?;
+    let updated = team::TeamMember {
+        has_avatar: true,
+        ..member
+    };
+    Ok(Json(TeamAuthResponse {
+        user: updated.into(),
+    }))
+}
+
+pub async fn delete_avatar(
+    State(state): State<AppState>,
+    AuthTeam(member): AuthTeam,
+) -> Result<Json<TeamAuthResponse>, AppError> {
+    avatars::clear_team_avatar(&state.pool, &member).await?;
+    let updated = team::TeamMember {
+        has_avatar: false,
+        ..member
+    };
+    Ok(Json(TeamAuthResponse {
+        user: updated.into(),
+    }))
 }
 
 pub async fn logout(

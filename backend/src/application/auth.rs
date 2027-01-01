@@ -13,6 +13,7 @@ pub struct StaffUser {
     pub name: String,
     pub email: String,
     pub role: String,
+    pub has_avatar: bool,
 }
 
 impl StaffUser {
@@ -35,6 +36,7 @@ struct StaffRow {
     role: String,
     password_hash: String,
     is_active: bool,
+    has_avatar: bool,
 }
 
 pub async fn login(
@@ -50,7 +52,8 @@ pub async fn login(
 
     let row = sqlx::query_as::<_, StaffRow>(
         r#"
-        SELECT id, name, email, role, password_hash, is_active
+        SELECT id, name, email, role, password_hash, is_active,
+               (avatar IS NOT NULL) AS has_avatar
         FROM staff_users
         WHERE lower(email) = lower($1)
         LIMIT 1
@@ -100,6 +103,7 @@ pub async fn login(
             name: row.name,
             email: row.email,
             role: row.role,
+            has_avatar: row.has_avatar,
         },
         token,
         expires_at,
@@ -128,7 +132,8 @@ pub async fn get_session(pool: &PgPool, token: &str) -> Result<StaffUser, AppErr
     let token_hash = hash_token(token);
     let user = sqlx::query_as::<_, StaffUser>(
         r#"
-        SELECT u.id, u.name, u.email, u.role
+        SELECT u.id, u.name, u.email, u.role,
+               (u.avatar IS NOT NULL) AS has_avatar
         FROM staff_sessions s
         JOIN staff_users u ON u.id = s.staff_user_id
         WHERE s.token_hash = $1

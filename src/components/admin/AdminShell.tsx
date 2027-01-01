@@ -17,6 +17,7 @@ import {
   confirmAppointment as confirmAppointmentRequest,
   createAppointment as createAppointmentRequest,
   createCarer as createCarerRequest,
+  deleteCarer as deleteCarerRequest,
   errorMessage,
   getAdminServices,
   getAppointmentOptions,
@@ -56,10 +57,12 @@ import Icon, { type IconName } from "./icons";
 import MessagesView from "./MessagesView";
 import type { NewAppointmentInput } from "./NewAppointmentDialog";
 import OverviewView from "./OverviewView";
+import ProfileDialog from "./ProfileDialog";
 import ReferralsView from "./ReferralsView";
 import ServicesView from "./ServicesView";
 import TeamView from "./TeamView";
-import { cn, initialsOf } from "./AdminUi";
+import { Avatar, cn } from "./AdminUi";
+import { avatarImageSrc } from "@/lib/avatar";
 
 type ReferralFilter = ReferralStatus | "All";
 
@@ -87,6 +90,7 @@ function formatTodayLabel() {
     return "";
   }
 }
+
 
 function sortCarers(carers: AdminCarer[]): AdminCarer[] {
   return [...carers].sort((left, right) => {
@@ -135,6 +139,9 @@ interface AdminShellProps {
 
 export default function AdminShell({ initialUser }: AdminShellProps) {
   const router = useRouter();
+  const [user, setUser] = useState(initialUser);
+  const [avatarVersion, setAvatarVersion] = useState(0);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [view, setView] = useState<AdminView>("overview");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -371,14 +378,12 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
               todayVisits: previous.todayVisits.map((visit) =>
                 visit.id === id ? result.appointment : visit,
               ),
-              confirmedVisits: previous.confirmedVisits + 1,
-              pendingVisits: Math.max(0, previous.pendingVisits - 1),
             }
           : previous,
       );
       refreshData();
       showToast(
-        `Visit confirmed for ${result.appointment.client} with ${result.appointment.carer}${result.emailQueued ? " · confirmation email queued" : ""}`,
+        `Visit assigned to ${result.appointment.carer} · awaiting acceptance`,
         "success",
       );
       return { ok: true };
@@ -615,6 +620,54 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
     }
   };
 
+  const handleDeleteCarer = async (carer: AdminCarer): Promise<boolean> => {
+    try {
+      const result = await deleteCarerRequest(carer.id);
+      setCarersResult((previous) =>
+        previous
+          ? {
+              carers: previous.carers.filter(
+                (entry) => entry.id !== carer.id,
+              ),
+            }
+          : previous,
+      );
+      setAppointmentOptions((previous) =>
+        previous
+          ? {
+              ...previous,
+              carers: previous.carers.filter(
+                (entry) => entry.id !== carer.id,
+              ),
+            }
+          : previous,
+      );
+      setDashboard((previous) =>
+        previous
+          ? {
+              ...previous,
+              teamOnShift: previous.teamOnShift.filter(
+                (member) => member.id !== carer.id,
+              ),
+            }
+          : previous,
+      );
+      const unassigned = result.unassignedClients + result.unassignedAppointments;
+      showToast(
+        unassigned > 0
+          ? `${carer.name} deleted · ${result.unassignedClients} client${result.unassignedClients === 1 ? "" : "s"} and ${result.unassignedAppointments} visit${result.unassignedAppointments === 1 ? "" : "s"} unassigned`
+          : `${carer.name} deleted`,
+        "success",
+      );
+      refreshData();
+      return true;
+    } catch (error) {
+      const message = handleUnauthorizedOrMessage(error);
+      if (message) showToast(message, "error");
+      return false;
+    }
+  };
+
   const handleToggleMessage = async (
     id: string,
     handled: boolean,
@@ -714,6 +767,19 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
     setReloadToken((value) => value + 1);
   };
 
+  const handleProfileUpdated = (updated: AuthUser) => {
+    setUser(updated);
+    setAvatarVersion((value) => value + 1);
+  };
+
+  const handleProfileUnauthorized = () => {
+    setProfileOpen(false);
+    router.replace("/admin/login");
+    router.refresh();
+  };
+
+  const profileAvatarSrc = avatarImageSrc(user.avatarUrl, avatarVersion);
+
   const newReferralCount = referrals.filter(
     (referral) => referral.status === "New",
   ).length;
@@ -784,7 +850,9 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
         unhandledMessageCount={unhandledMessageCount}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
-        user={initialUser}
+        user={user}
+        avatarSrc={profileAvatarSrc}
+        onProfile={() => setProfileOpen(true)}
         onLogout={handleLogout}
         loggingOut={loggingOut}
       />
@@ -973,19 +1041,28 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
                 <span className="hidden sm:inline">New member</span>
               </button>
 
-              <div className="hidden items-center gap-2.5 border-l border-admin-border pl-3 lg:flex">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-dark text-[11px] font-semibold text-white lg:h-7 lg:w-7 lg:text-[10px] xl:h-8 xl:w-8 xl:text-[11px]">
-                  {initialsOf(initialUser.name)}
-                </span>
+              <button
+                type="button"
+                onClick={() => setProfileOpen(true)}
+                aria-label="Profile settings"
+                title="Profile settings"
+                className="hidden cursor-pointer items-center gap-2.5 rounded-[8px] border-l border-admin-border py-1 pr-1 pl-3 text-left transition-colors hover:bg-admin-subtle lg:flex"
+              >
+                <Avatar
+                  name={user.name}
+                  src={profileAvatarSrc}
+                  size="md"
+                  toneClassName="bg-brand-dark text-white"
+                />
                 <div className="leading-tight">
                   <p className="text-[12px] font-semibold text-admin-ink lg:text-[11px] xl:text-[12px]">
-                    {initialUser.name}
+                    {user.name}
                   </p>
                   <p className="mt-0.5 text-[10px] text-admin-muted lg:text-[9px] xl:text-[10px]">
-                    {initialUser.roleLabel}
+                    {user.roleLabel}
                   </p>
                 </div>
-              </div>
+              </button>
             </div>
           </div>
         </header>
@@ -994,7 +1071,7 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
           {view === "overview" && dashboard && (
             <OverviewView
               dashboard={dashboard}
-              user={initialUser}
+              user={user}
               onNavigate={handleNavigate}
             />
           )}
@@ -1046,6 +1123,7 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
               onSave={handleSaveCarer}
               onSetActive={handleSetCarerActive}
               onResendInvite={handleResendCarerInvite}
+              onDelete={handleDeleteCarer}
             />
           )}
 
@@ -1070,6 +1148,16 @@ export default function AdminShell({ initialUser }: AdminShellProps) {
           )}
         </main>
       </div>
+
+      {profileOpen && (
+        <ProfileDialog
+          user={user}
+          avatarSrc={profileAvatarSrc}
+          onClose={() => setProfileOpen(false)}
+          onUpdated={handleProfileUpdated}
+          onUnauthorized={handleProfileUnauthorized}
+        />
+      )}
 
       {modalOpen && (
         <CarerDialog

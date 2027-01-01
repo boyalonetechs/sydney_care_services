@@ -13,6 +13,7 @@ export interface PortalUser {
   suburb: string;
   emailVerified: boolean;
   clientLinked: boolean;
+  avatarUrl: string | null;
 }
 
 interface PortalUserDto {
@@ -26,6 +27,7 @@ interface PortalUserDto {
   suburb: string;
   email_verified: boolean;
   client_linked: boolean;
+  avatar_url: string | null;
 }
 
 function mapPortalUser(raw: PortalUserDto): PortalUser {
@@ -40,6 +42,7 @@ function mapPortalUser(raw: PortalUserDto): PortalUser {
     suburb: raw.suburb,
     emailVerified: raw.email_verified,
     clientLinked: raw.client_linked,
+    avatarUrl: raw.avatar_url ?? null,
   };
 }
 
@@ -53,6 +56,7 @@ export interface PortalContact {
   clientLinked: boolean;
   clientSinceLabel: string | null;
   serviceName: string | null;
+  avatarUrl: string | null;
 }
 
 interface PortalContactDto {
@@ -65,6 +69,7 @@ interface PortalContactDto {
   client_linked: boolean;
   client_since_label: string | null;
   service_name: string | null;
+  avatar_url: string | null;
 }
 
 function mapPortalContact(raw: PortalContactDto): PortalContact {
@@ -78,6 +83,7 @@ function mapPortalContact(raw: PortalContactDto): PortalContact {
     clientLinked: raw.client_linked,
     clientSinceLabel: raw.client_since_label,
     serviceName: raw.service_name,
+    avatarUrl: raw.avatar_url ?? null,
   };
 }
 
@@ -204,6 +210,26 @@ export interface PortalDashboardData {
 
 export async function portalGetMe(): Promise<PortalUser> {
   const data = await apiRequest<{ user: PortalUserDto }>("/portal/auth/me");
+  return mapPortalUser(data.user);
+}
+
+export async function portalUploadAvatar(file: File): Promise<PortalUser> {
+  const data = await apiRequest<{ user: PortalUserDto }>(
+    "/portal/auth/avatar",
+    {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+    },
+  );
+  return mapPortalUser(data.user);
+}
+
+export async function portalRemoveAvatar(): Promise<PortalUser> {
+  const data = await apiRequest<{ user: PortalUserDto }>(
+    "/portal/auth/avatar",
+    { method: "DELETE" },
+  );
   return mapPortalUser(data.user);
 }
 

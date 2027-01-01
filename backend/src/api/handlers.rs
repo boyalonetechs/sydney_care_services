@@ -1,7 +1,9 @@
 use crate::api::dto::*;
+use crate::api::avatar_support::avatar_image_response;
 use crate::api::extractors::{cookie_value, ApiJson, AuthStaff};
 use crate::application::appointments;
 use crate::application::auth;
+use crate::application::avatars;
 use crate::application::carers;
 use crate::application::catalog;
 use crate::application::clients;
@@ -15,6 +17,7 @@ use crate::config::Config;
 use crate::domain::{is_valid_email, week_start, AppointmentStatus, ClientStatus, ReferralStatus};
 use crate::error::AppError;
 use crate::state::AppState;
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -366,6 +369,43 @@ pub async fn me(AuthStaff(user): AuthStaff) -> Json<AuthResponse> {
     })
 }
 
+pub async fn get_avatar(
+    State(state): State<AppState>,
+    AuthStaff(user): AuthStaff,
+) -> Result<Response, AppError> {
+    let bytes = avatars::staff_avatar(&state.pool, user.id).await?;
+    avatar_image_response(bytes)
+}
+
+pub async fn upload_avatar(
+    State(state): State<AppState>,
+    AuthStaff(user): AuthStaff,
+    body: Bytes,
+) -> Result<Json<AuthResponse>, AppError> {
+    avatars::update_staff_avatar(&state.pool, user.id, &body).await?;
+    let updated = auth::StaffUser {
+        has_avatar: true,
+        ..user
+    };
+    Ok(Json(AuthResponse {
+        user: auth_user_dto(updated),
+    }))
+}
+
+pub async fn delete_avatar(
+    State(state): State<AppState>,
+    AuthStaff(user): AuthStaff,
+) -> Result<Json<AuthResponse>, AppError> {
+    avatars::clear_staff_avatar(&state.pool, user.id).await?;
+    let updated = auth::StaffUser {
+        has_avatar: false,
+        ..user
+    };
+    Ok(Json(AuthResponse {
+        user: auth_user_dto(updated),
+    }))
+}
+
 // ---------- Admin: dashboard ----------
 
 pub async fn dashboard(
@@ -612,7 +652,7 @@ pub async fn update_appointment_status(
         .ok_or_else(|| AppError::validation("Invalid appointment status."))?;
     if target != AppointmentStatus::Confirmed {
         return Err(AppError::conflict(
-            "Only pending visits can be confirmed through this action.",
+            "Only pending visits can be assigned through this action.",
         ));
     }
     let id =
@@ -831,7 +871,7 @@ pub async fn resend_carer_invite(
 
 pub async fn update_carer(
     State(state): State<AppState>,
-    _auth: AuthStaff,
+    AuthStaff(user): AuthStaff,
     Path(identifier): Path<String>,
     ApiJson(payload): ApiJson<UpdateCarerRequest>,
 ) -> Result<Json<AdminCarerResponse>, AppError> {
@@ -845,11 +885,28 @@ pub async fn update_carer(
             role: payload.role,
             is_active: payload.is_active,
         },
+        &user,
     )
     .await?;
     Ok(Json(AdminCarerResponse {
         carer: carer.into(),
         email_queued: false,
+    }))
+}
+
+pub async fn delete_carer(
+    State(state): State<AppState>,
+    AuthStaff(user): AuthStaff,
+    Path(identifier): Path<String>,
+) -> Result<Json<DeleteCarerResponse>, AppError> {
+    let id = Uuid::parse_str(identifier.trim())
+        .map_err(|_| AppError::not_found("Team member not found."))?;
+    let result = carers::delete(&state.pool, id, &user).await?;
+    Ok(Json(DeleteCarerResponse {
+        deleted: true,
+        id: result.id,
+        unassigned_clients: result.unassigned_clients,
+        unassigned_appointments: result.unassigned_appointments,
     }))
 }
 

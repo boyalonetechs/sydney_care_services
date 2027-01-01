@@ -23,6 +23,7 @@ pub struct ClientAccount {
     pub suburb: String,
     pub email_verified_at: Option<DateTime<Utc>>,
     pub is_active: bool,
+    pub has_avatar: bool,
 }
 
 impl ClientAccount {
@@ -49,6 +50,7 @@ pub struct ContactRecord {
     pub client_linked: bool,
     pub client_since: Option<DateTime<Utc>>,
     pub service_name: Option<String>,
+    pub has_avatar: bool,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -716,12 +718,14 @@ pub async fn login(
         password_hash: String,
         email_verified_at: Option<DateTime<Utc>>,
         is_active: bool,
+        has_avatar: bool,
     }
 
     let row = sqlx::query_as::<_, AccountRow>(
         r#"
         SELECT id, client_id, first_name, last_name, email, phone, suburb,
-               password_hash, email_verified_at, is_active
+               password_hash, email_verified_at, is_active,
+               (avatar IS NOT NULL) AS has_avatar
         FROM client_accounts
         WHERE lower(email) = lower($1)
         LIMIT 1
@@ -788,6 +792,7 @@ pub async fn login(
             suburb: row.suburb,
             email_verified_at: row.email_verified_at,
             is_active: row.is_active,
+            has_avatar: row.has_avatar,
         },
         token,
         expires_at,
@@ -823,7 +828,8 @@ pub async fn get_session(pool: &PgPool, token: &str) -> Result<ClientAccount, Ap
     let account = sqlx::query_as::<_, ClientAccount>(
         r#"
         SELECT a.id, a.client_id, a.first_name, a.last_name, a.email, a.phone,
-               a.suburb, a.email_verified_at, a.is_active
+               a.suburb, a.email_verified_at, a.is_active,
+               (a.avatar IS NOT NULL) AS has_avatar
         FROM client_sessions s
         JOIN client_accounts a ON a.id = s.client_account_id
         WHERE s.token_hash = $1
@@ -1074,6 +1080,7 @@ pub async fn get_dashboard(
         client_linked: bool,
         joined_at: Option<DateTime<Utc>>,
         service_name: Option<String>,
+        has_avatar: bool,
     }
 
     let contact_row = sqlx::query_as::<_, ContactRow>(
@@ -1085,7 +1092,8 @@ pub async fn get_dashboard(
                a.suburb,
                (a.client_id IS NOT NULL) AS client_linked,
                c.joined_at,
-               s.title AS service_name
+               s.title AS service_name,
+               (a.avatar IS NOT NULL) AS has_avatar
         FROM client_accounts a
         LEFT JOIN clients c ON c.id = a.client_id
         LEFT JOIN services s ON s.id = c.service_id
@@ -1154,6 +1162,7 @@ pub async fn get_dashboard(
             client_linked: contact_row.client_linked,
             client_since: contact_row.joined_at,
             service_name: contact_row.service_name,
+            has_avatar: contact_row.has_avatar,
         },
         upcoming,
         past,
@@ -1249,6 +1258,7 @@ async fn fetch_contact(
         client_linked: bool,
         joined_at: Option<DateTime<Utc>>,
         service_name: Option<String>,
+        has_avatar: bool,
     }
     let row = sqlx::query_as::<_, ContactRow>(
         r#"
@@ -1259,7 +1269,8 @@ async fn fetch_contact(
                a.suburb,
                (a.client_id IS NOT NULL) AS client_linked,
                c.joined_at,
-               s.title AS service_name
+               s.title AS service_name,
+               (a.avatar IS NOT NULL) AS has_avatar
         FROM client_accounts a
         LEFT JOIN clients c ON c.id = a.client_id
         LEFT JOIN services s ON s.id = c.service_id
@@ -1278,6 +1289,7 @@ async fn fetch_contact(
         client_linked: row.client_linked,
         client_since: row.joined_at,
         service_name: row.service_name,
+        has_avatar: row.has_avatar,
     })
 }
 

@@ -179,7 +179,7 @@ pub async fn list(
         WHERE ($1::timestamptz IS NULL OR a.starts_at >= $1)
           AND ($2::timestamptz IS NULL OR a.starts_at < $2)
           AND ($3::text IS NULL OR a.status = $3)
-        ORDER BY a.starts_at ASC, a.id ASC
+        ORDER BY a.starts_at DESC, a.id DESC
         "#
     );
     let appointments = sqlx::query_as::<_, AppointmentRecord>(&sql)
@@ -377,13 +377,13 @@ pub async fn create(
         );
     }
 
-    let status = match input
+    let mut status = match input
         .status
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        None => AppointmentStatus::Confirmed,
+        None => AppointmentStatus::Pending,
         Some(value) => match AppointmentStatus::parse_lenient(value) {
             Some(status) => status,
             None => {
@@ -391,10 +391,15 @@ pub async fn create(
                     "status".to_string(),
                     "Select a valid appointment status.".to_string(),
                 );
-                AppointmentStatus::Confirmed
+                AppointmentStatus::Pending
             }
         },
     };
+    // Assigned visits always wait for the team member to accept them before
+    // they are confirmed.
+    if carer_id.is_some() && status == AppointmentStatus::Confirmed {
+        status = AppointmentStatus::Pending;
+    }
 
     let notes = input
         .notes
@@ -415,7 +420,7 @@ pub async fn create(
     {
         errors.insert(
             "carer_id".to_string(),
-            "Select an available carer before confirming.".to_string(),
+            "Select an available carer to assign.".to_string(),
         );
     }
 
@@ -938,9 +943,7 @@ pub async fn confirm(
         status: String,
         starts_at: DateTime<Utc>,
         duration_minutes: i32,
-        suburb: String,
         client_name: String,
-        client_email: Option<String>,
         service: String,
     }
 
@@ -949,9 +952,7 @@ pub async fn confirm(
         SELECT a.status,
                a.starts_at,
                a.duration_minutes,
-               a.suburb,
                COALESCE(c.first_name || ' ' || c.last_name, 'Client') AS client_name,
-               c.email AS client_email,
                COALESCE(s.title, 'General support') AS service
         FROM appointments a
         LEFT JOIN clients c ON c.id = a.client_id
@@ -973,7 +974,7 @@ pub async fn confirm(
             .map(|status| status.label().to_string())
             .unwrap_or_else(|| row.status.clone());
         return Err(AppError::conflict(format!(
-            "Visits marked {label} cannot be confirmed."
+            "Visits marked {label} cannot be assigned."
         )));
     }
 
@@ -991,7 +992,7 @@ pub async fn confirm(
         None => {
             return Err(AppError::validation_fields(BTreeMap::from([(
                 "carer_id".to_string(),
-                "Select an available carer before confirming.".to_string(),
+                "Select an available carer to assign.".to_string(),
             )])))
         }
     };
@@ -1024,11 +1025,12 @@ pub async fn confirm(
         )])));
     }
 
+    // Assigning a carer does not confirm the visit: the team member must
+    // accept it from their dashboard first.
     sqlx::query(
         r#"
         UPDATE appointments
-        SET status = 'confirmed',
-            carer_id = $2,
+        SET carer_id = $2,
             rejection_reason = NULL,
             team_rejection_reason = NULL,
             updated_at = NOW()
@@ -1045,7 +1047,7 @@ pub async fn confirm(
         INSERT INTO appointment_events (
             id, appointment_id, event_type, from_status, to_status, actor_staff_id
         )
-        VALUES ($1, $2, 'confirmed', 'pending', 'confirmed', $3)
+        VALUES ($1, $2, 'assigned', 'pending', 'pending', $3)
         "#,
     )
     .bind(Uuid::now_v7())
@@ -1057,12 +1059,11 @@ pub async fn confirm(
     let tz = config.app_timezone;
     let date_label = format_long_date_label(row.starts_at, tz);
     let time_label = format_time_label(row.starts_at, tz);
-    let duration_label = format_duration_label(row.duration_minutes);
 
     insert_notification(
         &mut tx,
         "appointment",
-        "Visit confirmed",
+        "Visit assigned",
         &format!(
             "{} · {} · {date_label}, {time_label} · {}",
             row.client_name, row.service, carer_name
@@ -1072,38 +1073,10 @@ pub async fn confirm(
     )
     .await?;
 
-    let mut email_queued = false;
-    if let Some(email) = row.client_email.as_deref() {
-        let enqueued = enqueue_email(
-            &mut tx,
-            NewEmail {
-                to_email: email.to_string(),
-                to_name: Some(row.client_name.clone()),
-                template_key: "appointment_confirmed".to_string(),
-                subject: format!("Your visit is confirmed — {date_label} at {time_label}"),
-                payload: json!({
-                    "client_name": row.client_name,
-                    "service": row.service,
-                    "carer": carer_name,
-                    "date_label": date_label,
-                    "time_label": time_label,
-                    "duration_label": duration_label,
-                    "suburb": row.suburb,
-                }),
-                idempotency_key: format!("appointment:{id}:confirmed"),
-                related_type: Some("appointment".to_string()),
-                related_id: Some(id),
-                max_attempts: config.email_max_attempts,
-            },
-        )
-        .await?;
-        email_queued = enqueued.is_some();
-    }
-
     let appointment = fetch_appointment(&mut tx, id).await?;
     tx.commit().await?;
 
-    Ok((appointment, email_queued))
+    Ok((appointment, false))
 }
 
 pub async fn reject(

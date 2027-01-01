@@ -15,6 +15,7 @@ interface TeamViewProps {
   onSave: (id: string | null, input: CarerFormInput) => Promise<void>;
   onSetActive: (carer: AdminCarer, isActive: boolean) => Promise<boolean>;
   onResendInvite: (carer: AdminCarer) => Promise<boolean>;
+  onDelete: (carer: AdminCarer) => Promise<boolean>;
 }
 
 function formatDateLabel(value: string, prefix: string) {
@@ -101,9 +102,25 @@ function DeactivateDialog({
 
         <div className="px-5 py-4 lg:px-4 lg:py-3.5 xl:px-5 xl:py-4">
           <p className="text-[12.5px] leading-relaxed text-admin-secondary lg:text-[11.5px] xl:text-[12.5px]">
-            <span className="font-semibold text-admin-ink">{carer.name}</span>{" "}
-            will be removed from the carer picker when scheduling new visits.
-            Existing client records and appointments stay linked to them.
+            {carer.invitationStatus === "pending" ? (
+              <>
+                <span className="font-semibold text-admin-ink">
+                  {carer.name}
+                </span>{" "}
+                has not accepted their invitation yet. Deactivating will cancel
+                their invitation link so they can no longer join the team
+                dashboard.
+              </>
+            ) : (
+              <>
+                <span className="font-semibold text-admin-ink">
+                  {carer.name}
+                </span>{" "}
+                will be removed from the carer picker when scheduling new
+                visits. Existing client records and appointments stay linked to
+                them.
+              </>
+            )}
           </p>
 
           {(carer.activeClients > 0 || carer.upcomingVisits > 0) && (
@@ -151,11 +168,130 @@ function DeactivateDialog({
   );
 }
 
+interface DeleteDialogProps {
+  carer: AdminCarer;
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}
+
+function DeleteDialog({
+  carer,
+  busy,
+  onClose,
+  onConfirm,
+}: DeleteDialogProps) {
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) onClose();
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleKey);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [busy, onClose]);
+
+  const hasAssignments =
+    carer.invitationStatus === "accepted" &&
+    (carer.activeClients > 0 || carer.upcomingVisits > 0);
+  const invitationPending = carer.invitationStatus === "pending";
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-end justify-center p-3 sm:items-center sm:p-6 lg:p-4 xl:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-carer-title"
+    >
+      <button
+        type="button"
+        aria-label="Close delete dialog"
+        onClick={busy ? undefined : onClose}
+        className="admin-fade-in absolute inset-0 cursor-default bg-[#0b1f1d]/50 backdrop-blur-sm"
+      />
+
+      <div className="admin-rise-in relative w-full max-w-[460px] rounded-[12px] border border-admin-border bg-white shadow-[0_20px_48px_rgba(16,24,40,0.2)] lg:max-w-[430px] lg:rounded-[10px] xl:max-w-[460px] xl:rounded-[12px]">
+        <div className="flex items-start justify-between gap-4 border-b border-admin-border px-5 py-4 lg:gap-3 lg:px-4 lg:py-3.5 xl:gap-4 xl:px-5 xl:py-4">
+          <div>
+            <p className="text-[10.5px] font-semibold tracking-[0.08em] text-admin-muted uppercase lg:text-[9.5px] xl:text-[10.5px]">
+              Care team
+            </p>
+            <h2
+              id="delete-carer-title"
+              className="mt-1 text-[19px] leading-tight font-semibold tracking-[-0.01em] text-admin-ink lg:text-[16.5px] xl:text-[19px]"
+            >
+              Delete team member?
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            aria-label="Close delete dialog"
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[7px] border border-admin-border bg-white text-admin-muted transition-colors hover:bg-admin-subtle hover:text-admin-secondary disabled:cursor-default disabled:opacity-50 lg:h-7 lg:w-7 xl:h-8 xl:w-8"
+          >
+            <Icon
+              name="close"
+              className="h-4 w-4 lg:h-3.5 lg:w-3.5 xl:h-4 xl:w-4"
+            />
+          </button>
+        </div>
+
+        <div className="px-5 py-4 lg:px-4 lg:py-3.5 xl:px-5 xl:py-4">
+          <p className="text-[12.5px] leading-relaxed text-admin-secondary lg:text-[11.5px] xl:text-[12.5px]">
+            <span className="font-semibold text-admin-ink">{carer.name}</span>{" "}
+            will be permanently deleted from the team.{" "}
+            {invitationPending
+              ? "Their pending invitation link will stop working immediately."
+              : carer.invitationStatus === "deactivated"
+                ? "Their cancelled invitation will be removed."
+                : "They will lose access to the team dashboard."}
+          </p>
+
+          {hasAssignments && (
+            <div className="mt-3.5 rounded-[8px] border border-[#fedf89] bg-[#fffaf0] px-3 py-2.5 text-[11.5px] leading-relaxed text-[#93370d] lg:mt-3 lg:rounded-[7px] lg:px-2.5 lg:py-2 lg:text-[10.5px] xl:mt-3.5 xl:px-3 xl:py-2.5 xl:text-[11.5px]">
+              {carer.activeClients} active{" "}
+              {carer.activeClients === 1 ? "client" : "clients"} and{" "}
+              {carer.upcomingVisits} upcoming{" "}
+              {carer.upcomingVisits === 1 ? "visit" : "visits"} will become
+              unassigned. Client and appointment records are kept.
+            </div>
+          )}
+
+          <div className="mt-5 flex flex-col-reverse gap-2 border-t border-admin-divider pt-4 sm:flex-row sm:justify-end lg:mt-4 lg:pt-3.5 xl:mt-5 xl:pt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              className="h-9 cursor-pointer rounded-[7px] border border-admin-border-strong bg-white px-3.5 text-[12px] font-semibold text-admin-secondary transition-colors hover:bg-admin-subtle disabled:cursor-default disabled:opacity-50 lg:h-8 lg:px-3 lg:text-[11px] xl:h-9 xl:px-3.5 xl:text-[12px]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={busy}
+              className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] bg-[#b42318] px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#912018] disabled:cursor-default disabled:opacity-60 lg:h-8 lg:px-3 lg:text-[11px] xl:h-9 xl:px-3.5 xl:text-[12px]"
+            >
+              {busy ? "Deleting..." : "Delete team member"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function TeamView({
   carers,
   onSave,
   onSetActive,
   onResendInvite,
+  onDelete,
 }: TeamViewProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<TeamFilter>("All");
@@ -163,6 +299,7 @@ export default function TeamView({
     null,
   );
   const [deactivating, setDeactivating] = useState<AdminCarer | null>(null);
+  const [deleting, setDeleting] = useState<AdminCarer | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const activeCount = carers.filter((carer) => carer.isActive).length;
@@ -170,7 +307,7 @@ export default function TeamView({
     (carer) => carer.invitationStatus === "pending",
   ).length;
   const inactiveCount = carers.filter(
-    (carer) => !carer.isActive && carer.invitationStatus === "accepted",
+    (carer) => !carer.isActive && carer.invitationStatus !== "pending",
   ).length;
   const activeClientsTotal = carers.reduce(
     (sum, carer) => sum + carer.activeClients,
@@ -189,7 +326,7 @@ export default function TeamView({
         ? carer.isActive
         : filter === "Pending"
           ? carer.invitationStatus === "pending"
-          : !carer.isActive && carer.invitationStatus === "accepted");
+          : !carer.isActive && carer.invitationStatus !== "pending");
     const haystack = `${carer.name} ${carer.role} ${carer.email ?? ""}`.toLowerCase();
     return matchesStatus && haystack.includes(normalizedQuery);
   });
@@ -257,6 +394,14 @@ export default function TeamView({
     setBusyId(carer.id);
     await onResendInvite(carer);
     setBusyId(null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleting || busyId) return;
+    setBusyId(deleting.id);
+    const ok = await onDelete(deleting);
+    setBusyId(null);
+    if (ok) setDeleting(null);
   };
 
   return (
@@ -427,14 +572,18 @@ export default function TeamView({
                         ? "gold"
                         : carer.isActive
                           ? "sage"
-                          : "neutral"
+                          : carer.invitationStatus === "deactivated"
+                            ? "rose"
+                            : "neutral"
                     }
                   >
                     {carer.invitationStatus === "pending"
                       ? "Invited"
                       : carer.isActive
                         ? "Active"
-                        : "Inactive"}
+                        : carer.invitationStatus === "deactivated"
+                          ? "Deactivated"
+                          : "Inactive"}
                   </Pill>
                 </div>
 
@@ -467,6 +616,11 @@ export default function TeamView({
                     Invitation sent · pending acceptance. They can&apos;t be
                     assigned visits until they join.
                   </p>
+                ) : carer.invitationStatus === "deactivated" ? (
+                  <p className="mt-3 rounded-[7px] border border-[#fecdca] bg-[#fef3f2] px-3 py-2 text-[11px] leading-snug text-[#b42318] lg:mt-2.5 lg:px-2.5 lg:py-1.5 lg:text-[10px] xl:mt-3 xl:px-3 xl:py-2 xl:text-[11px]">
+                    Invitation cancelled before acceptance. They cannot sign in
+                    or accept the old invite link.
+                  </p>
                 ) : (
                   !carer.isActive && (
                     <p className="mt-3 rounded-[7px] border border-admin-border bg-white px-3 py-2 text-[11px] leading-snug text-admin-muted lg:mt-2.5 lg:px-2.5 lg:py-1.5 lg:text-[10px] xl:mt-3 xl:px-3 xl:py-2 xl:text-[11px]">
@@ -497,7 +651,7 @@ export default function TeamView({
                         />
                         Edit
                       </button>
-                      {carer.invitationStatus === "pending" ? (
+                      {carer.invitationStatus === "pending" && (
                         <button
                           type="button"
                           onClick={() => handleResendInvite(carer)}
@@ -507,7 +661,9 @@ export default function TeamView({
                         >
                           {updating ? "Sending..." : "Resend invite"}
                         </button>
-                      ) : carer.isActive ? (
+                      )}
+                      {(carer.isActive ||
+                        carer.invitationStatus === "pending") && (
                         <button
                           type="button"
                           onClick={() => setDeactivating(carer)}
@@ -517,17 +673,28 @@ export default function TeamView({
                         >
                           Deactivate
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleReactivate(carer)}
-                          disabled={updating}
-                          aria-label={`Reactivate ${carer.name}`}
-                          className="inline-flex h-7 cursor-pointer items-center rounded-[6px] border border-admin-border-strong bg-white px-2.5 text-[10.5px] font-semibold text-brand-dark transition-colors hover:bg-admin-subtle disabled:cursor-default disabled:opacity-50 lg:h-6 lg:px-2 lg:text-[9.5px] xl:h-7 xl:px-2.5 xl:text-[10.5px]"
-                        >
-                          {updating ? "Updating..." : "Reactivate"}
-                        </button>
                       )}
+                      {!carer.isActive &&
+                        carer.invitationStatus === "accepted" && (
+                          <button
+                            type="button"
+                            onClick={() => handleReactivate(carer)}
+                            disabled={updating}
+                            aria-label={`Reactivate ${carer.name}`}
+                            className="inline-flex h-7 cursor-pointer items-center rounded-[6px] border border-admin-border-strong bg-white px-2.5 text-[10.5px] font-semibold text-brand-dark transition-colors hover:bg-admin-subtle disabled:cursor-default disabled:opacity-50 lg:h-6 lg:px-2 lg:text-[9.5px] xl:h-7 xl:px-2.5 xl:text-[10.5px]"
+                          >
+                            {updating ? "Updating..." : "Reactivate"}
+                          </button>
+                        )}
+                      <button
+                        type="button"
+                        onClick={() => setDeleting(carer)}
+                        disabled={updating}
+                        aria-label={`Delete ${carer.name}`}
+                        className="inline-flex h-7 cursor-pointer items-center rounded-[6px] border border-[#fecdca] bg-white px-2.5 text-[10.5px] font-semibold text-[#b42318] transition-colors hover:bg-[#fef3f2] disabled:cursor-default disabled:opacity-50 lg:h-6 lg:px-2 lg:text-[9.5px] xl:h-7 xl:px-2.5 xl:text-[10.5px]"
+                      >
+                        Delete
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -601,6 +768,17 @@ export default function TeamView({
             if (!busyId) setDeactivating(null);
           }}
           onConfirm={handleConfirmDeactivate}
+        />
+      )}
+
+      {deleting && (
+        <DeleteDialog
+          carer={deleting}
+          busy={busyId === deleting.id}
+          onClose={() => {
+            if (!busyId) setDeleting(null);
+          }}
+          onConfirm={handleConfirmDelete}
         />
       )}
     </div>

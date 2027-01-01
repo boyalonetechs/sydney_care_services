@@ -8,6 +8,7 @@ export interface TeamUser {
   role: string;
   email: string | null;
   firstName: string;
+  avatarUrl: string | null;
 }
 
 export interface TeamUserDto {
@@ -16,6 +17,7 @@ export interface TeamUserDto {
   role: string;
   email: string | null;
   first_name: string;
+  avatar_url: string | null;
 }
 
 export function mapTeamUser(raw: TeamUserDto): TeamUser {
@@ -25,6 +27,7 @@ export function mapTeamUser(raw: TeamUserDto): TeamUser {
     role: raw.role,
     email: raw.email,
     firstName: raw.first_name,
+    avatarUrl: raw.avatar_url ?? null,
   };
 }
 
@@ -44,6 +47,7 @@ export interface TeamAppointment {
   status: string;
   statusLabel: string;
   canRespond: boolean;
+  notes: string | null;
 }
 
 interface TeamAppointmentDto {
@@ -62,6 +66,7 @@ interface TeamAppointmentDto {
   status: string;
   status_label: string;
   can_respond: boolean;
+  notes: string | null;
 }
 
 function mapTeamAppointment(raw: TeamAppointmentDto): TeamAppointment {
@@ -81,6 +86,7 @@ function mapTeamAppointment(raw: TeamAppointmentDto): TeamAppointment {
     status: raw.status,
     statusLabel: raw.status_label,
     canRespond: raw.can_respond,
+    notes: raw.notes ?? null,
   };
 }
 
@@ -117,6 +123,22 @@ export async function teamLogin(
 
 export async function teamGetMe(): Promise<TeamUser> {
   const raw = await apiRequest<{ user: TeamUserDto }>("/team/auth/me");
+  return mapTeamUser(raw.user);
+}
+
+export async function teamUploadAvatar(file: File): Promise<TeamUser> {
+  const raw = await apiRequest<{ user: TeamUserDto }>("/team/auth/avatar", {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream" },
+  });
+  return mapTeamUser(raw.user);
+}
+
+export async function teamRemoveAvatar(): Promise<TeamUser> {
+  const raw = await apiRequest<{ user: TeamUserDto }>("/team/auth/avatar", {
+    method: "DELETE",
+  });
   return mapTeamUser(raw.user);
 }
 

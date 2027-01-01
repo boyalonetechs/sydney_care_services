@@ -68,7 +68,9 @@ export async function apiRequest<T>(
       ...options,
       headers: {
         Accept: "application/json",
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(options.body && !(typeof Blob !== "undefined" && options.body instanceof Blob)
+          ? { "Content-Type": "application/json" }
+          : {}),
         ...options.headers,
       },
     });
@@ -128,6 +130,7 @@ interface AuthUserDto {
   email: string;
   role: string;
   role_label: string;
+  avatar_url: string | null;
 }
 
 export interface AuthUser {
@@ -136,6 +139,7 @@ export interface AuthUser {
   email: string;
   role: string;
   roleLabel: string;
+  avatarUrl: string | null;
 }
 
 function mapAuthUser(raw: AuthUserDto): AuthUser {
@@ -145,6 +149,7 @@ function mapAuthUser(raw: AuthUserDto): AuthUser {
     email: raw.email,
     role: raw.role,
     roleLabel: raw.role_label,
+    avatarUrl: raw.avatar_url ?? null,
   };
 }
 
@@ -579,6 +584,22 @@ export async function logoutRequest(): Promise<void> {
 
 export async function getCurrentUser(): Promise<AuthUser> {
   const data = await apiRequest<{ user: AuthUserDto }>("/auth/me");
+  return mapAuthUser(data.user);
+}
+
+export async function uploadAdminAvatar(file: File): Promise<AuthUser> {
+  const data = await apiRequest<{ user: AuthUserDto }>("/auth/avatar", {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream" },
+  });
+  return mapAuthUser(data.user);
+}
+
+export async function removeAdminAvatar(): Promise<AuthUser> {
+  const data = await apiRequest<{ user: AuthUserDto }>("/auth/avatar", {
+    method: "DELETE",
+  });
   return mapAuthUser(data.user);
 }
 
@@ -1077,7 +1098,7 @@ interface AdminCarerDto {
   role: string;
   email: string | null;
   is_active: boolean;
-  invitation_status: "pending" | "accepted";
+  invitation_status: "pending" | "accepted" | "deactivated";
   invited_at: string | null;
   accepted_at: string | null;
   active_clients: number;
@@ -1173,6 +1194,30 @@ export async function updateCarer(
     },
   );
   return mapAdminCarer(raw.carer);
+}
+
+export interface DeleteCarerResult {
+  deleted: boolean;
+  id: string;
+  unassignedClients: number;
+  unassignedAppointments: number;
+}
+
+export async function deleteCarer(id: string): Promise<DeleteCarerResult> {
+  const raw = await apiRequest<{
+    deleted: boolean;
+    id: string;
+    unassigned_clients: number;
+    unassigned_appointments: number;
+  }>(`/admin/carers/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  return {
+    deleted: raw.deleted,
+    id: raw.id,
+    unassignedClients: raw.unassigned_clients,
+    unassignedAppointments: raw.unassigned_appointments,
+  };
 }
 
 // ---------- Services & content ----------

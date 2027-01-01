@@ -22,6 +22,7 @@ pub struct TeamMember {
     pub is_active: bool,
     pub invitation_status: String,
     pub accepted_at: Option<DateTime<Utc>>,
+    pub has_avatar: bool,
 }
 
 impl TeamMember {
@@ -50,6 +51,7 @@ pub struct TeamAppointmentRecord {
     pub duration_minutes: i32,
     pub suburb: String,
     pub status: String,
+    pub notes: Option<String>,
 }
 
 pub struct TeamDashboard {
@@ -224,6 +226,7 @@ pub async fn accept_invitation(
         email: Option<String>,
         invitation_status: String,
         accepted_at: Option<DateTime<Utc>>,
+        has_avatar: bool,
     }
 
     let row = sqlx::query_as::<_, InvitationRow>(
@@ -234,7 +237,8 @@ pub async fn accept_invitation(
                k.role,
                k.email,
                k.invitation_status,
-               k.accepted_at
+               k.accepted_at,
+               (k.avatar IS NOT NULL) AS has_avatar
         FROM team_action_tokens t
         JOIN carers k ON k.id = t.carer_id
         WHERE t.token_hash = $1
@@ -305,6 +309,7 @@ pub async fn accept_invitation(
         is_active: true,
         invitation_status: "accepted".to_string(),
         accepted_at: row.accepted_at.or_else(|| Some(Utc::now())),
+        has_avatar: row.has_avatar,
     })
 }
 
@@ -329,12 +334,14 @@ pub async fn login(
         is_active: bool,
         invitation_status: String,
         accepted_at: Option<DateTime<Utc>>,
+        has_avatar: bool,
     }
 
     let row = sqlx::query_as::<_, LoginRow>(
         r#"
         SELECT id, name, role, email, password_hash, is_active,
-               invitation_status, accepted_at
+               invitation_status, accepted_at,
+               (avatar IS NOT NULL) AS has_avatar
         FROM carers
         WHERE lower(email) = lower($1)
         LIMIT 1
@@ -397,6 +404,7 @@ pub async fn login(
             is_active: row.is_active,
             invitation_status: row.invitation_status,
             accepted_at: row.accepted_at,
+            has_avatar: row.has_avatar,
         },
         token: session_token,
         expires_at,
@@ -416,7 +424,8 @@ pub async fn get_session(pool: &PgPool, token: &str) -> Result<TeamMember, AppEr
                k.email,
                k.is_active,
                k.invitation_status,
-               k.accepted_at
+               k.accepted_at,
+               (k.avatar IS NOT NULL) AS has_avatar
         FROM team_sessions s
         JOIN carers k ON k.id = s.carer_id
         WHERE s.token_hash = $1
@@ -474,7 +483,8 @@ fn team_appointment_select() -> &'static str {
            a.starts_at,
            a.duration_minutes,
            a.suburb,
-           a.status
+           a.status,
+           a.notes
     FROM appointments a
     LEFT JOIN clients c ON c.id = a.client_id
     LEFT JOIN services s ON s.id = a.service_id

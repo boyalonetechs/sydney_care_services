@@ -106,7 +106,15 @@ It deliberately does not seed demo referrals, clients, appointments, messages, n
 
 ### 4. Run the API and worker
 
-In two terminals from `backend/`:
+From the project root, start PostgreSQL, the API and the email worker with one command:
+
+```bash
+./backend/start.sh
+```
+
+Pass `--seed` to run the idempotent baseline seed before starting (`./backend/start.sh --seed`), or run `npm run backend` from the project root without the flag.
+
+To run them manually in two terminals from `backend/`:
 
 ```bash
 cargo run --bin sydney-care-api

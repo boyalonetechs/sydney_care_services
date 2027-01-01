@@ -1,3 +1,4 @@
+pub mod avatar_support;
 pub mod dto;
 pub mod extractors;
 pub mod handlers;

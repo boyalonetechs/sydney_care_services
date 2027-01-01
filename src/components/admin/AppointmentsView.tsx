@@ -248,7 +248,7 @@ function ConfirmAppointmentDialog({
     if (submitting) return;
     setError(null);
     if (!selectedCarerId) {
-      setError("Select an available team member before confirming.");
+      setError("Select an available team member to assign.");
       return;
     }
     setSubmitting(true);
@@ -259,7 +259,7 @@ function ConfirmAppointmentDialog({
       } else {
         setError(
           result.error ??
-            "The visit could not be confirmed. Check team availability and try again.",
+            "The visit could not be assigned. Check team availability and try again.",
         );
       }
     } finally {
@@ -272,7 +272,7 @@ function ConfirmAppointmentDialog({
       <div className="flex items-start justify-between gap-4 border-b border-admin-border px-5 py-4">
         <div>
           <p className="text-[10.5px] font-semibold tracking-[0.08em] text-admin-muted uppercase">
-            Confirm visit
+            Assign visit
           </p>
           <h2
             id="confirm-appointment-title"
@@ -287,7 +287,7 @@ function ConfirmAppointmentDialog({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close confirm visit dialog"
+          aria-label="Close assign visit dialog"
           className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[7px] border border-admin-border bg-white text-admin-muted transition-colors hover:bg-admin-subtle hover:text-admin-secondary"
         >
           <Icon name="close" className="h-4 w-4" />
@@ -309,7 +309,7 @@ function ConfirmAppointmentDialog({
           {carers.length === 0 ? (
             <p className="mt-2 rounded-[7px] border border-[#fecdca] bg-[#fef3f2] px-3 py-2 text-[12px] text-[#b42318]">
               No active team members are available. Add or reactivate a team
-              member before confirming visits.
+              member before assigning visits.
             </p>
           ) : (
             <div className="mt-2 space-y-2">
@@ -400,7 +400,7 @@ function ConfirmAppointmentDialog({
             className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] bg-brand-dark px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-brand-darkHover disabled:cursor-default disabled:opacity-60"
           >
             <Icon name="check" className="h-3.5 w-3.5" />
-            {submitting ? "Confirming..." : "Confirm visit"}
+            {submitting ? "Assigning..." : "Assign visit"}
           </button>
         </div>
       </form>
@@ -492,7 +492,7 @@ function RejectAppointmentDialog({
             required
             maxLength={1000}
             rows={4}
-            placeholder="Explain why this appointment cannot be confirmed..."
+            placeholder="Explain why this appointment cannot go ahead..."
             className={`${inputClass} h-auto min-h-[100px] resize-none py-2.5`}
           />
           <p className="mt-1 text-[11px] leading-relaxed text-admin-muted">
@@ -560,9 +560,9 @@ export default function AppointmentsView({
   const sortedAppointments = useMemo(
     () =>
       [...appointments].sort((left, right) => {
-        const diff = appointmentStartMs(left) - appointmentStartMs(right);
+        const diff = appointmentStartMs(right) - appointmentStartMs(left);
         if (Number.isFinite(diff) && diff !== 0) return diff;
-        return left.id.localeCompare(right.id);
+        return right.id.localeCompare(left.id);
       }),
     [appointments],
   );
@@ -629,6 +629,11 @@ export default function AppointmentsView({
     onDateFilterChange(nextFrom, value);
   };
 
+  const handleCreate = async (input: NewAppointmentInput) => {
+    await onCreate(input);
+    setCreateOpen(false);
+  };
+
   const handleResolveRequest = async (
     appointmentId: string,
     requestId: string,
@@ -641,11 +646,6 @@ export default function AppointmentsView({
     } finally {
       setResolvingId(null);
     }
-  };
-
-  const handleCreate = async (input: NewAppointmentInput) => {
-    await onCreate(input);
-    setCreateOpen(false);
   };
 
   return (
@@ -1076,7 +1076,7 @@ export default function AppointmentsView({
                                     name="check"
                                     className="h-3.5 w-3.5 lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
                                   />
-                                  Confirm visit
+                                  Assign visit
                                 </button>
                                 <button
                                   type="button"
@@ -1150,7 +1150,7 @@ export default function AppointmentsView({
           <div className="flex items-start justify-between gap-3 lg:gap-2 xl:gap-3">
             <div>
               <h2 className="text-[15px] leading-tight font-semibold text-admin-ink lg:text-[13.5px] xl:text-[15px]">
-                Pending confirmations
+                Pending assignments
               </h2>
               <p className="mt-1 text-[12px] text-admin-muted lg:text-[10.5px] xl:mt-1 xl:text-[12px]">
                 Visits waiting for a decision in this view
@@ -1201,7 +1201,7 @@ export default function AppointmentsView({
                       onClick={() => setConfirmTarget(appointment)}
                       className="inline-flex h-7 cursor-pointer items-center justify-center rounded-[6px] border border-admin-border-strong bg-white px-2.5 text-[11px] font-semibold text-brand-dark transition-colors hover:border-brand-dark hover:bg-admin-subtle lg:h-6 lg:px-2 lg:text-[10px] xl:h-7 xl:px-2.5 xl:text-[11px]"
                     >
-                      Confirm
+                      Assign
                     </button>
                     <button
                       type="button"
@@ -1226,7 +1226,7 @@ export default function AppointmentsView({
                 All caught up
               </p>
               <p className="mt-1 max-w-[240px] text-[11.5px] leading-relaxed text-admin-muted lg:text-[10px] xl:text-[11.5px]">
-                There are no pending visits waiting for confirmation or
+                There are no pending visits waiting for assignment or
                 rejection in this view.
               </p>
             </div>
@@ -1237,8 +1237,8 @@ export default function AppointmentsView({
               name="spark"
               className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-gold lg:h-3 lg:w-3 xl:h-3.5 xl:w-3.5"
             />
-            Confirming assigns an available team member and queues a confirmation
-            email. Rejecting cancels the visit and shares the reason with the
+            Assigning selects an available team member. They accept the visit
+            before it is confirmed. Rejecting cancels the visit and notifies the
             client.
           </p>
         </Card>

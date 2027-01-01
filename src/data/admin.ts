@@ -106,7 +106,7 @@ export interface AdminClient {
   joined: string;
 }
 
-export type InvitationStatus = "pending" | "accepted";
+export type InvitationStatus = "pending" | "accepted" | "deactivated";
 
 export interface AdminCarer {
   id: string;

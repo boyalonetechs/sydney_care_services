@@ -315,6 +315,7 @@ pub async fn update(
     pool: &PgPool,
     id: Uuid,
     input: UpdateCarerInput,
+    actor: &StaffUser,
 ) -> Result<CarerDetailRecord, AppError> {
     if input.name.is_none() && input.role.is_none() && input.is_active.is_none() {
         return Err(AppError::validation(
@@ -340,12 +341,28 @@ pub async fn update(
         input.name.as_deref().unwrap_or(&existing.name),
         input.role.as_deref().unwrap_or(&existing.role),
     )?;
-    let is_active = input.is_active.unwrap_or(existing.is_active);
-    if existing.invitation_status == "pending" && is_active {
-        return Err(AppError::conflict(
-            "This team member must accept their invitation before being activated.",
-        ));
+
+    if input.is_active == Some(true) {
+        if existing.invitation_status == "pending" {
+            return Err(AppError::conflict(
+                "This team member must accept their invitation before being activated.",
+            ));
+        }
+        if existing.invitation_status == "deactivated" {
+            return Err(AppError::conflict(
+                "This team member's invitation was cancelled. Delete them or invite them again.",
+            ));
+        }
     }
+
+    let is_active = input.is_active.unwrap_or(existing.is_active);
+    let deactivating_pending =
+        input.is_active == Some(false) && existing.invitation_status == "pending";
+    let invitation_status = if deactivating_pending {
+        "deactivated"
+    } else {
+        existing.invitation_status.as_str()
+    };
 
     let duplicate: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM carers WHERE lower(name) = lower($1) AND id <> $2)",
@@ -364,6 +381,7 @@ pub async fn update(
         SET name = $2,
             role = $3,
             is_active = $4,
+            invitation_status = $5,
             updated_at = NOW()
         WHERE id = $1
         "#,
@@ -372,6 +390,7 @@ pub async fn update(
     .bind(&name)
     .bind(&role)
     .bind(is_active)
+    .bind(invitation_status)
     .execute(&mut *tx)
     .await;
 
@@ -381,6 +400,146 @@ pub async fn update(
         Err(error) => return Err(error.into()),
     }
 
+    if input.is_active == Some(false) {
+        sqlx::query(
+            r#"
+            UPDATE team_sessions
+            SET revoked_at = NOW()
+            WHERE carer_id = $1 AND revoked_at IS NULL
+            "#,
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if deactivating_pending {
+        sqlx::query(
+            r#"
+            UPDATE team_action_tokens
+            SET used_at = NOW()
+            WHERE carer_id = $1 AND purpose = 'invitation' AND used_at IS NULL
+            "#,
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    let event_type = if deactivating_pending {
+        "invitation_cancelled"
+    } else if input.is_active == Some(false) && existing.is_active {
+        "team_member_deactivated"
+    } else if input.is_active == Some(true) && !existing.is_active {
+        "team_member_reactivated"
+    } else {
+        "team_member_updated"
+    };
+    log_audit(
+        &mut tx,
+        Some(id),
+        Some(actor.id),
+        None,
+        event_type,
+        json!({
+            "name": name,
+            "role": role,
+            "is_active": is_active,
+            "invitation_status": invitation_status,
+        }),
+    )
+    .await?;
+
     tx.commit().await?;
     get(pool, id).await
+}
+
+pub struct DeleteCarerResult {
+    pub id: Uuid,
+    pub unassigned_clients: i64,
+    pub unassigned_appointments: i64,
+}
+
+pub async fn delete(
+    pool: &PgPool,
+    id: Uuid,
+    actor: &StaffUser,
+) -> Result<DeleteCarerResult, AppError> {
+    let mut tx = pool.begin().await?;
+    #[derive(sqlx::FromRow)]
+    struct DeleteCarerRow {
+        name: String,
+        role: String,
+        email: Option<String>,
+        is_active: bool,
+        invitation_status: String,
+    }
+
+    let existing = sqlx::query_as::<_, DeleteCarerRow>(
+        r#"
+        SELECT name, role, email, is_active, invitation_status
+        FROM carers
+        WHERE id = $1
+        FOR UPDATE
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Team member not found."))?;
+
+    let unassigned_clients = sqlx::query(
+        r#"
+        UPDATE clients
+        SET carer_id = NULL,
+            updated_at = NOW()
+        WHERE carer_id = $1
+        "#,
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected() as i64;
+
+    let unassigned_appointments = sqlx::query(
+        r#"
+        UPDATE appointments
+        SET carer_id = NULL,
+            updated_at = NOW()
+        WHERE carer_id = $1
+        "#,
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected() as i64;
+
+    log_audit(
+        &mut tx,
+        Some(id),
+        Some(actor.id),
+        None,
+        "team_member_deleted",
+        json!({
+            "name": existing.name,
+            "role": existing.role,
+            "email": existing.email,
+            "is_active": existing.is_active,
+            "invitation_status": existing.invitation_status,
+            "unassigned_clients": unassigned_clients,
+            "unassigned_appointments": unassigned_appointments,
+        }),
+    )
+    .await?;
+
+    sqlx::query("DELETE FROM carers WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+
+    tx.commit().await?;
+    Ok(DeleteCarerResult {
+        id,
+        unassigned_clients,
+        unassigned_appointments,
+    })
 }

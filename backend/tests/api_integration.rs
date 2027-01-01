@@ -282,6 +282,39 @@ async fn send(
     (status, json, set_cookie)
 }
 
+async fn send_image(
+    app: &Router,
+    method: Method,
+    uri: &str,
+    cookie: Option<&str>,
+    content_type: Option<&str>,
+    body: Vec<u8>,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let mut builder = Request::builder().method(method).uri(uri);
+    if let Some(cookie) = cookie {
+        builder = builder.header(header::COOKIE, cookie);
+    }
+    if let Some(content_type) = content_type {
+        builder = builder.header(header::CONTENT_TYPE, content_type);
+    }
+    let request = builder.body(Body::from(body)).unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap()
+        .to_vec();
+    (status, headers, bytes)
+}
+
+fn header_text(headers: &axum::http::HeaderMap, name: header::HeaderName) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string)
+}
+
 async fn login(app: &Router) -> (String, Value) {
     let (status, body, set_cookie) = send(
         app,
@@ -927,9 +960,9 @@ async fn appointment_confirmation_and_admin_reads() {
         })),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "confirm failed: {body}");
-    assert_eq!(body["appointment"]["status"], "confirmed");
-    assert_eq!(body["appointment"]["status_label"], "Confirmed");
+    assert_eq!(status, StatusCode::OK, "assign failed: {body}");
+    assert_eq!(body["appointment"]["status"], "pending");
+    assert_eq!(body["appointment"]["status_label"], "Pending");
     assert_eq!(body["appointment"]["client"], "Alice Example");
     assert_eq!(
         body["appointment"]["carer_id"],
@@ -938,7 +971,7 @@ async fn appointment_confirmation_and_admin_reads() {
     assert_eq!(body["appointment"]["carer"], "Ngozi Eze");
     assert_eq!(body["appointment"]["duration"], "1.5 hr");
     assert_eq!(body["appointment"]["rejection_reason"], Value::Null);
-    assert_eq!(body["email_queued"], true);
+    assert_eq!(body["email_queued"], false);
 
     let event_count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM appointment_events WHERE appointment_id = $1")
@@ -954,17 +987,18 @@ async fn appointment_confirmation_and_admin_reads() {
     .fetch_one(&test.pool)
     .await
     .unwrap();
-    assert_eq!(outbox_count, 1);
-    let confirm_notification_count: i64 = sqlx::query_scalar(
+    assert_eq!(outbox_count, 0);
+    let assign_notification_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM notifications WHERE related_type = 'appointment' AND related_id = $1",
     )
     .bind(test.fixture.pending_appointment_id)
     .fetch_one(&test.pool)
     .await
     .unwrap();
-    assert_eq!(confirm_notification_count, 1);
+    assert_eq!(assign_notification_count, 1);
 
-    let (status, _, _) = send(
+    // Reassigning while still pending keeps the visit awaiting team acceptance.
+    let (status, body, _) = send(
         &test.app,
         Method::PATCH,
         &format!(
@@ -978,11 +1012,8 @@ async fn appointment_confirmation_and_admin_reads() {
         })),
     )
     .await;
-    assert_eq!(
-        status,
-        StatusCode::CONFLICT,
-        "double confirmation must conflict"
-    );
+    assert_eq!(status, StatusCode::OK, "reassign failed: {body}");
+    assert_eq!(body["appointment"]["status"], "pending");
 
     let (status, body, _) = send(
         &test.app,
@@ -1065,9 +1096,9 @@ async fn appointment_confirmation_and_admin_reads() {
     assert!(body["week_label"].as_str().unwrap().starts_with("Week of "));
     assert_eq!(body["services"][0]["stats"]["active_clients"], 1);
     assert_eq!(body["services"][0]["stats"]["scheduled_visits"], 3);
-    assert_eq!(body["services"][0]["stats"]["confirmed_visits"], 2);
+    assert_eq!(body["services"][0]["stats"]["confirmed_visits"], 1);
     assert_eq!(body["services"][0]["stats"]["completed_visits"], 1);
-    assert_eq!(body["services"][0]["stats"]["pending_visits"], 0);
+    assert_eq!(body["services"][0]["stats"]["pending_visits"], 1);
 
     let (status, body, _) = send(
         &test.app,
@@ -1276,8 +1307,9 @@ async fn appointment_create_options_and_validation() {
     assert_eq!(body["appointment"]["carer"], "Ngozi Eze");
     assert_eq!(body["appointment"]["service"], "Personal Care Assistance");
     assert_eq!(body["appointment"]["duration"], "2 hr");
-    assert_eq!(body["appointment"]["status"], "confirmed");
-    assert_eq!(body["email_queued"], true);
+    assert_eq!(body["appointment"]["status"], "pending");
+    assert_eq!(body["appointment"]["status_label"], "Pending");
+    assert_eq!(body["email_queued"], false);
     let appointment_id: Uuid = body["appointment"]["id"].as_str().unwrap().parse().unwrap();
 
     let notification_count: i64 = sqlx::query_scalar(
@@ -1366,6 +1398,21 @@ async fn appointment_list_returns_all_and_filters_by_date() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["appointments"].as_array().unwrap().len(), 3);
+    let initial_ids: Vec<String> = body["appointments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        initial_ids,
+        vec![
+            test.fixture.completed_appointment_id.to_string(),
+            test.fixture.confirmed_appointment_id.to_string(),
+            test.fixture.pending_appointment_id.to_string(),
+        ],
+        "appointments must be returned latest first"
+    );
 
     let (status, body, _) = send(
         &test.app,
@@ -1395,12 +1442,20 @@ async fn appointment_list_returns_all_and_filters_by_date() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["appointments"].as_array().unwrap().len(), 4);
-    assert!(body["appointments"]
-        .as_array()
-        .unwrap()
+    let all = body["appointments"].as_array().unwrap();
+    assert_eq!(all.len(), 4);
+    assert!(all.iter().any(|entry| entry["id"] == future_id));
+    assert_eq!(
+        all[0]["id"], future_id,
+        "the newest appointment must appear at the top"
+    );
+    let starts: Vec<&str> = all
         .iter()
-        .any(|entry| entry["id"] == future_id));
+        .map(|entry| entry["starts_at"].as_str().unwrap())
+        .collect();
+    let mut sorted = starts.clone();
+    sorted.sort_by(|left, right| right.cmp(left));
+    assert_eq!(starts, sorted, "appointments must stay latest first");
 
     let (status, body, _) = send(
         &test.app,
@@ -1560,8 +1615,10 @@ async fn appointment_rejection_and_carer_availability() {
         })),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "confirm failed: {body}");
-    assert_eq!(body["appointment"]["status"], "confirmed");
+    assert_eq!(status, StatusCode::OK, "assign failed: {body}");
+    assert_eq!(body["appointment"]["status"], "pending");
+    assert_eq!(body["appointment"]["status_label"], "Pending");
+    assert_eq!(body["email_queued"], false);
     assert_eq!(
         body["appointment"]["carer_id"],
         test.fixture.carer_id.to_string()
@@ -1743,6 +1800,337 @@ async fn avatar_columns_are_bytea_for_admin_client_and_team() {
             .unwrap();
     assert_eq!(stored_staff.as_deref(), Some(bytes.as_slice()));
     assert_eq!(stored_carer.as_deref(), Some(bytes.as_slice()));
+}
+
+#[tokio::test]
+async fn avatar_upload_serve_delete_is_authenticated_and_domain_isolated() {
+    let _guard = DB_LOCK.lock().await;
+    let test = setup().await;
+    let (admin_cookie, _) = login(&test.app).await;
+
+    let png_bytes = {
+        let mut bytes = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+        bytes.extend(std::iter::repeat_n(7_u8, 90_000));
+        bytes
+    };
+    let jpeg_bytes = vec![0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4];
+    let webp_bytes = b"RIFF\x04\x00\x00\x00WEBPVP8 ".to_vec();
+
+    // Avatar endpoints are authenticated and reject non-images or oversized files.
+    for (method, uri) in [
+        (Method::GET, "/api/v1/auth/avatar"),
+        (Method::POST, "/api/v1/auth/avatar"),
+        (Method::DELETE, "/api/v1/auth/avatar"),
+    ] {
+        let (status, _, _) =
+            send_image(&test.app, method, uri, None, Some("image/png"), png_bytes.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/auth/me",
+        Some(&admin_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["user"]["avatar_url"].is_null());
+
+    let (status, _, body) = send_image(
+        &test.app,
+        Method::POST,
+        "/api/v1/auth/avatar",
+        Some(&admin_cookie),
+        Some("image/png"),
+        b"not an image".to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let error: Value = serde_json::from_slice(&body).unwrap();
+    assert!(error["error"]["fields"]["avatar"].is_string());
+
+    let oversized = {
+        let mut bytes = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+        bytes.resize(2 * 1024 * 1024 + 1, 0);
+        bytes
+    };
+    let (status, _, body) = send_image(
+        &test.app,
+        Method::POST,
+        "/api/v1/auth/avatar",
+        Some(&admin_cookie),
+        Some("image/png"),
+        oversized,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let error: Value = serde_json::from_slice(&body).unwrap();
+    assert!(error["error"]["fields"]["avatar"]
+        .as_str()
+        .unwrap()
+        .contains("2 MB"));
+
+    let (status, _, body) = send_image(
+        &test.app,
+        Method::POST,
+        "/api/v1/auth/avatar",
+        Some(&admin_cookie),
+        Some("image/png"),
+        png_bytes.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["user"]["avatar_url"], "/api/v1/auth/avatar");
+    let stored: Option<Vec<u8>> = sqlx::query_scalar("SELECT avatar FROM staff_users LIMIT 1")
+        .fetch_one(&test.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored.as_deref(), Some(png_bytes.as_slice()));
+
+    let (status, headers, bytes) = send_image(
+        &test.app,
+        Method::GET,
+        "/api/v1/auth/avatar",
+        Some(&admin_cookie),
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        header_text(&headers, header::CONTENT_TYPE).as_deref(),
+        Some("image/png")
+    );
+    assert_eq!(
+        header_text(&headers, header::CACHE_CONTROL).as_deref(),
+        Some("private, no-store, max-age=0")
+    );
+    assert_eq!(
+        header_text(&headers, header::X_CONTENT_TYPE_OPTIONS).as_deref(),
+        Some("nosniff")
+    );
+    assert_eq!(bytes, png_bytes);
+
+    // Team member account.
+    let team_email = "avatar.team@example.com";
+    let team_password = "TeamAvatar!2026";
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/carers",
+        Some(&admin_cookie),
+        Some(json!({ "name": "Avery Team", "role": "Support Worker", "email": team_email })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "create team member failed: {body}");
+    let team_carer_id = body["carer"]["id"].as_str().unwrap().to_string();
+    let invite_token = team_invitation_token(&test.pool, team_email).await;
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/accept",
+        None,
+        Some(json!({ "token": invite_token, "password": team_password })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "accept invitation failed: {body}");
+    let (status, body, set_cookie) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/login",
+        None,
+        Some(json!({ "email": team_email, "password": team_password })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "team login failed: {body}");
+    assert!(body["user"]["avatar_url"].is_null());
+    let team_cookie = cookie_pair(&set_cookie.expect("team login should set cookie"));
+
+    let (status, _, body) = send_image(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/avatar",
+        Some(&team_cookie),
+        Some("image/jpeg"),
+        jpeg_bytes.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["user"]["avatar_url"], "/api/v1/team/auth/avatar");
+    let (status, headers, bytes) = send_image(
+        &test.app,
+        Method::GET,
+        "/api/v1/team/auth/avatar",
+        Some(&team_cookie),
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        header_text(&headers, header::CONTENT_TYPE).as_deref(),
+        Some("image/jpeg")
+    );
+    assert_eq!(bytes, jpeg_bytes);
+
+    // Cross-domain sessions cannot read or change another domain's avatar.
+    let (status, _, _) = send_image(
+        &test.app,
+        Method::GET,
+        "/api/v1/team/auth/avatar",
+        Some(&admin_cookie),
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = send_image(
+        &test.app,
+        Method::GET,
+        "/api/v1/auth/avatar",
+        Some(&team_cookie),
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Client portal account.
+    let client_password = "ClientAvatar!2026";
+    let (status, body) = portal_signup(
+        &test.app,
+        CLIENT_EMAIL,
+        "Alice",
+        "Example",
+        client_password,
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "signup failed: {body}");
+    let verify_token = portal_verification_token(&test.pool, CLIENT_EMAIL).await;
+    let (status, _, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/portal/auth/verify-email",
+        None,
+        Some(json!({ "token": verify_token })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (client_cookie, login_body) =
+        portal_login_cookie(&test.app, CLIENT_EMAIL, client_password).await;
+    assert!(login_body["user"]["avatar_url"].is_null());
+
+    let (status, _, _) = send_image(
+        &test.app,
+        Method::GET,
+        "/api/v1/portal/auth/avatar",
+        Some(&admin_cookie),
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = send_image(
+        &test.app,
+        Method::GET,
+        "/api/v1/auth/avatar",
+        Some(&client_cookie),
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, _, body) = send_image(
+        &test.app,
+        Method::POST,
+        "/api/v1/portal/auth/avatar",
+        Some(&client_cookie),
+        Some("image/webp"),
+        webp_bytes.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["user"]["avatar_url"], "/api/v1/portal/auth/avatar");
+    let (status, dashboard_body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/portal/dashboard",
+        Some(&client_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        dashboard_body["contact"]["avatar_url"],
+        "/api/v1/portal/auth/avatar"
+    );
+    let (status, headers, bytes) = send_image(
+        &test.app,
+        Method::GET,
+        "/api/v1/portal/auth/avatar",
+        Some(&client_cookie),
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        header_text(&headers, header::CONTENT_TYPE).as_deref(),
+        Some("image/webp")
+    );
+    assert_eq!(bytes, webp_bytes);
+
+    // Removing each avatar clears the DTO url and stored bytes.
+    for (uri, cookie) in [
+        ("/api/v1/portal/auth/avatar", &client_cookie),
+        ("/api/v1/team/auth/avatar", &team_cookie),
+        ("/api/v1/auth/avatar", &admin_cookie),
+    ] {
+        let (status, _, body) = send_image(
+            &test.app,
+            Method::DELETE,
+            uri,
+            Some(cookie),
+            None,
+            Vec::new(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert!(body["user"]["avatar_url"].is_null(), "{uri}");
+        let (status, _, _) =
+            send_image(&test.app, Method::GET, uri, Some(cookie), None, Vec::new()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+    }
+
+    let client_stored: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT avatar FROM client_accounts WHERE lower(email) = lower($1)",
+    )
+    .bind(CLIENT_EMAIL)
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert!(client_stored.is_none());
+    let team_stored: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT avatar FROM carers WHERE id = $1")
+            .bind(team_carer_id.parse::<Uuid>().unwrap())
+            .fetch_one(&test.pool)
+            .await
+            .unwrap();
+    assert!(team_stored.is_none());
+    let team_audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM team_audit_events WHERE carer_id = $1 AND event_type IN ('avatar_updated', 'avatar_removed')",
+    )
+    .bind(team_carer_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(team_audit_count, 2);
 }
 
 #[tokio::test]
@@ -2348,6 +2736,7 @@ async fn team_member_invitation_login_dashboard_and_admin_only_rejection() {
             "date": accept_date,
             "time": "10:00",
             "duration_minutes": 60,
+            "notes": "Use the side entrance and call on arrival.",
             "status": "pending"
         })),
     )
@@ -2395,6 +2784,10 @@ async fn team_member_invitation_login_dashboard_and_admin_only_rejection() {
     assert_eq!(pending_visit["status"], "pending");
     assert_eq!(pending_visit["can_respond"], true);
     assert_eq!(pending_visit["suburb"], "Randwick");
+    assert_eq!(
+        pending_visit["notes"],
+        "Use the side entrance and call on arrival."
+    );
 
     let (status, body, _) = send(
         &test.app,
@@ -4309,4 +4702,248 @@ async fn portal_booking_requires_auth_validates_and_links_accounts() {
             "missing audit event {expected}: {audit_events:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn admins_can_deactivate_and_delete_pending_and_accepted_team_members() {
+    let _guard = DB_LOCK.lock().await;
+    let test = setup().await;
+    let (cookie, _) = login(&test.app).await;
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/carers",
+        Some(&cookie),
+        Some(json!({
+            "name": "Pending Invite",
+            "role": "Support Worker",
+            "email": "pending.invite@example.com"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "create pending carer failed: {body}");
+    let pending_id = body["carer"]["id"].as_str().unwrap().to_string();
+    let invite_token = team_invitation_token(&test.pool, "pending.invite@example.com").await;
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/carers/{pending_id}"),
+        Some(&cookie),
+        Some(json!({ "is_active": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "deactivate pending failed: {body}");
+    assert_eq!(body["carer"]["is_active"], false);
+    assert_eq!(body["carer"]["invitation_status"], "deactivated");
+
+    let token_used: Option<chrono::DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT used_at FROM team_action_tokens WHERE carer_id = $1 AND purpose = 'invitation'",
+    )
+    .bind(pending_id.parse::<Uuid>().unwrap())
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert!(token_used.is_some(), "pending deactivation must revoke invite tokens");
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/accept",
+        None,
+        Some(json!({
+            "token": invite_token,
+            "password": "TeamMember!2026"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("invalid or has expired"));
+
+    let (status, _, _) = send(
+        &test.app,
+        Method::POST,
+        &format!("/api/v1/admin/carers/{pending_id}/invite"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/admin/carers",
+        Some(&cookie),
+        Some(json!({
+            "name": "Accepted Member",
+            "role": "Support Worker",
+            "email": "accepted.member@example.com"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "create accepted carer failed: {body}");
+    let accepted_id = body["carer"]["id"].as_str().unwrap().to_string();
+    let accepted_token = team_invitation_token(&test.pool, "accepted.member@example.com").await;
+    let (status, body, _) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/accept",
+        None,
+        Some(json!({
+            "token": accepted_token,
+            "password": "TeamMember!2026"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "accept invitation failed: {body}");
+    let (status, body, set_cookie) = send(
+        &test.app,
+        Method::POST,
+        "/api/v1/team/auth/login",
+        None,
+        Some(json!({
+            "email": "accepted.member@example.com",
+            "password": "TeamMember!2026"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "team login failed: {body}");
+    let team_cookie = cookie_pair(&set_cookie.expect("team login should set cookie"));
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/carers/{accepted_id}"),
+        Some(&cookie),
+        Some(json!({ "is_active": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "deactivate accepted failed: {body}");
+    assert_eq!(body["carer"]["is_active"], false);
+    assert_eq!(body["carer"]["invitation_status"], "accepted");
+
+    let (status, _, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/team/auth/me",
+        Some(&team_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::PATCH,
+        &format!("/api/v1/admin/carers/{accepted_id}"),
+        Some(&cookie),
+        Some(json!({ "is_active": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "reactivate accepted failed: {body}");
+    assert_eq!(body["carer"]["is_active"], true);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::DELETE,
+        &format!("/api/v1/admin/carers/{pending_id}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "delete pending carer failed: {body}");
+    assert_eq!(body["deleted"], true);
+    assert_eq!(body["unassigned_clients"], 0);
+    assert_eq!(body["unassigned_appointments"], 0);
+
+    let deleted_row: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM carers WHERE id = $1")
+            .bind(pending_id.parse::<Uuid>().unwrap())
+            .fetch_optional(&test.pool)
+            .await
+            .unwrap();
+    assert!(deleted_row.is_none());
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::DELETE,
+        &format!("/api/v1/admin/carers/{}", test.fixture.carer_id),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "delete assigned carer failed: {body}");
+    assert_eq!(body["deleted"], true);
+    assert_eq!(body["unassigned_clients"], 1);
+    assert_eq!(body["unassigned_appointments"], 3);
+
+    let client_carer: Option<Uuid> =
+        sqlx::query_scalar("SELECT carer_id FROM clients WHERE id = $1")
+            .bind(test.fixture.client_id)
+            .fetch_one(&test.pool)
+            .await
+            .unwrap();
+    assert!(client_carer.is_none());
+
+    let assigned_visits: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM appointments WHERE carer_id = $1")
+            .bind(test.fixture.carer_id)
+            .fetch_one(&test.pool)
+            .await
+            .unwrap();
+    assert_eq!(assigned_visits, 0);
+
+    let (status, body, _) = send(
+        &test.app,
+        Method::GET,
+        "/api/v1/admin/clients",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["clients"][0]["carer"], "Unassigned");
+
+    let delete_audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM team_audit_events WHERE event_type = 'team_member_deleted'",
+    )
+    .fetch_one(&test.pool)
+    .await
+    .unwrap();
+    assert_eq!(delete_audit_count, 2);
+
+    let (status, _, _) = send(
+        &test.app,
+        Method::DELETE,
+        &format!("/api/v1/admin/carers/{pending_id}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, _, _) = send(
+        &test.app,
+        Method::DELETE,
+        "/api/v1/admin/carers/not-a-uuid",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, _, _) = send(
+        &test.app,
+        Method::DELETE,
+        &format!("/api/v1/admin/carers/{accepted_id}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

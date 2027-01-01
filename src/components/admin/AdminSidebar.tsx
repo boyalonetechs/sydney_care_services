@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { AdminView } from "@/data/admin";
 import type { AuthUser } from "@/lib/api";
 import Icon, { type IconName } from "./icons";
-import { cn, initialsOf } from "./AdminUi";
+import { Avatar, cn } from "./AdminUi";
 
 interface NavItem {
   view: AdminView;
@@ -58,6 +58,8 @@ interface AdminSidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   user: AuthUser;
+  avatarSrc?: string | null;
+  onProfile?: () => void;
   onLogout: () => void;
   loggingOut?: boolean;
 }
@@ -71,6 +73,8 @@ export default function AdminSidebar({
   mobileOpen,
   onCloseMobile,
   user,
+  avatarSrc,
+  onProfile,
   onLogout,
   loggingOut = false,
 }: AdminSidebarProps) {
@@ -232,17 +236,28 @@ export default function AdminSidebar({
 
         <div className="shrink-0 border-t border-white/10 p-2.5 lg:p-2 xl:p-2.5">
           <div className="flex items-center gap-2.5 rounded-[6px] px-2 py-1.5 lg:gap-2 lg:px-1.5 xl:gap-2.5 xl:px-2">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#b89f5d] text-[11px] font-semibold text-[#0e2f2c] lg:h-7 lg:w-7 lg:text-[10px] xl:h-8 xl:w-8 xl:text-[11px]">
-              {initialsOf(user.name)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[12.5px] font-medium text-white lg:text-[11px] xl:text-[12.5px]">
-                {user.name}
-              </p>
-              <p className="truncate text-[10.5px] text-white/45 lg:text-[9px] xl:text-[10.5px]">
-                {user.roleLabel}
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={onProfile}
+              aria-label="Profile settings"
+              title="Profile settings"
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[6px] text-left transition-opacity hover:opacity-85 lg:gap-2 xl:gap-2.5"
+            >
+              <Avatar
+                name={user.name}
+                src={avatarSrc}
+                size="md"
+                toneClassName="bg-[#b89f5d] text-[#0e2f2c]"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12.5px] font-medium text-white lg:text-[11px] xl:text-[12.5px]">
+                  {user.name}
+                </span>
+                <span className="block truncate text-[10.5px] text-white/45 lg:text-[9px] xl:text-[10.5px]">
+                  {user.roleLabel}
+                </span>
+              </span>
+            </button>
             <button
               type="button"
               onClick={onLogout}

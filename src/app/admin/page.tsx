@@ -34,6 +34,7 @@ async function AdminGate() {
       email: string;
       role: string;
       role_label: string;
+      avatar_url: string | null;
     };
   } | null;
 
@@ -45,6 +46,7 @@ async function AdminGate() {
     email: data.user.email,
     role: data.user.role,
     roleLabel: data.user.role_label,
+    avatarUrl: data.user.avatar_url ?? null,
   };
 
   return <AdminShell initialUser={user} />;

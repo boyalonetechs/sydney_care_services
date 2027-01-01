@@ -84,7 +84,7 @@ export default function NewAppointmentDialog({
     time: "09:00",
     durationMinutes: 60,
     notes: "",
-    status: "confirmed",
+    status: "pending",
   });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -145,12 +145,6 @@ export default function NewAppointmentDialog({
     }
     if (minDate && form.date < minDate) {
       setSubmitError("Choose today or a future date for the visit.");
-      return;
-    }
-    if (form.status === "confirmed" && !form.carerId) {
-      setSubmitError(
-        "Select an available team member before confirming this visit.",
-      );
       return;
     }
     setSubmitting(true);
@@ -309,9 +303,6 @@ export default function NewAppointmentDialog({
               <div>
                 <label htmlFor="appointment-carer" className={labelClass}>
                   Carer
-                  {form.status === "confirmed" ? (
-                    <span className="text-[#b54708]"> *</span>
-                  ) : null}
                 </label>
                 <div className="relative">
                   <select
@@ -326,7 +317,7 @@ export default function NewAppointmentDialog({
                     }}
                     className={`${inputClass} cursor-pointer appearance-none pr-8 lg:pr-7 xl:pr-8`}
                   >
-                    <option value="">Unassigned (pending only)</option>
+                    <option value="">Unassigned</option>
                     {options.carers.map((carer) => (
                       <option key={carer.id} value={carer.id}>
                         {carer.name}
@@ -416,34 +407,6 @@ export default function NewAppointmentDialog({
                 {fieldError("duration_minutes")}
               </div>
 
-              <div>
-                <label htmlFor="appointment-status" className={labelClass}>
-                  Initial status
-                </label>
-                <div className="relative">
-                  <select
-                    id="appointment-status"
-                    value={form.status}
-                    onChange={(event) => {
-                      setForm((current) => ({
-                        ...current,
-                        status: event.target.value as AppointmentStatusCode,
-                      }));
-                      clearFieldError("status");
-                    }}
-                    className={`${inputClass} cursor-pointer appearance-none pr-8 lg:pr-7 xl:pr-8`}
-                  >
-                    <option value="confirmed">Confirmed</option>
-                    <option value="pending">Pending</option>
-                  </select>
-                  <Icon
-                    name="chevronDown"
-                    className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-admin-muted lg:right-2.5 lg:h-3.5 lg:w-3.5 xl:right-3 xl:h-4 xl:w-4"
-                  />
-                </div>
-                {fieldError("status")}
-              </div>
-
               <div className="sm:col-span-2">
                 <label htmlFor="appointment-notes" className={labelClass}>
                   Visit notes
@@ -478,9 +441,8 @@ export default function NewAppointmentDialog({
 
             <div className="mt-5 flex flex-col-reverse gap-2 border-t border-admin-divider pt-4 sm:flex-row sm:items-center sm:justify-end lg:mt-4 lg:pt-3.5 xl:mt-5 xl:pt-4">
               <p className="text-[11px] leading-snug text-admin-muted sm:mr-auto lg:text-[10px] xl:text-[11px]">
-                {form.status === "confirmed"
-                  ? "Confirmed visits queue a confirmation email when the client has an email on file."
-                  : "Pending visits can be confirmed later from the schedule."}
+                The assigned team member accepts the visit before it is
+                confirmed.
               </p>
               <button
                 type="button"

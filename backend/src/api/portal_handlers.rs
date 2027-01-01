@@ -1,9 +1,12 @@
+use crate::api::avatar_support::avatar_image_response;
 use crate::api::dto::*;
 use crate::api::extractors::{cookie_value, ApiJson, AuthClient};
+use crate::application::avatars;
 use crate::application::portal;
 use crate::config::Config;
 use crate::error::AppError;
 use crate::state::AppState;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -159,6 +162,43 @@ pub async fn me(AuthClient(account): AuthClient) -> Json<PortalAuthResponse> {
     Json(PortalAuthResponse {
         user: portal_user_dto(&account),
     })
+}
+
+pub async fn get_avatar(
+    State(state): State<AppState>,
+    AuthClient(account): AuthClient,
+) -> Result<Response, AppError> {
+    let bytes = avatars::client_avatar(&state.pool, account.id).await?;
+    avatar_image_response(bytes)
+}
+
+pub async fn upload_avatar(
+    State(state): State<AppState>,
+    AuthClient(account): AuthClient,
+    body: Bytes,
+) -> Result<Json<PortalAuthResponse>, AppError> {
+    avatars::update_client_avatar(&state.pool, &account, &body).await?;
+    let updated = portal::ClientAccount {
+        has_avatar: true,
+        ..account
+    };
+    Ok(Json(PortalAuthResponse {
+        user: portal_user_dto(&updated),
+    }))
+}
+
+pub async fn delete_avatar(
+    State(state): State<AppState>,
+    AuthClient(account): AuthClient,
+) -> Result<Json<PortalAuthResponse>, AppError> {
+    avatars::clear_client_avatar(&state.pool, &account).await?;
+    let updated = portal::ClientAccount {
+        has_avatar: false,
+        ..account
+    };
+    Ok(Json(PortalAuthResponse {
+        user: portal_user_dto(&updated),
+    }))
 }
 
 pub async fn verify_email(

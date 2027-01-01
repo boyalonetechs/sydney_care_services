@@ -1,4 +1,5 @@
 use crate::api::{handlers, portal_handlers, team_handlers};
+use crate::application::avatars;
 use crate::error::AppError;
 use crate::state::AppState;
 use axum::extract::DefaultBodyLimit;
@@ -33,6 +34,15 @@ pub fn build_app(state: AppState) -> Router {
         .route("/portal/auth/logout", post(portal_handlers::logout))
         .route("/portal/auth/me", get(portal_handlers::me))
         .route(
+            "/portal/auth/avatar",
+            get(portal_handlers::get_avatar)
+                .post(portal_handlers::upload_avatar)
+                .delete(portal_handlers::delete_avatar)
+                .layer(DefaultBodyLimit::max(
+                    avatars::MAX_AVATAR_BYTES + 64 * 1024,
+                )),
+        )
+        .route(
             "/portal/auth/verify-email",
             post(portal_handlers::verify_email),
         )
@@ -62,6 +72,15 @@ pub fn build_app(state: AppState) -> Router {
         .route("/team/auth/accept", post(team_handlers::accept_invitation))
         .route("/team/auth/login", post(team_handlers::login))
         .route("/team/auth/me", get(team_handlers::me))
+        .route(
+            "/team/auth/avatar",
+            get(team_handlers::get_avatar)
+                .post(team_handlers::upload_avatar)
+                .delete(team_handlers::delete_avatar)
+                .layer(DefaultBodyLimit::max(
+                    avatars::MAX_AVATAR_BYTES + 64 * 1024,
+                )),
+        )
         .route("/team/auth/logout", post(team_handlers::logout))
         .route("/team/dashboard", get(team_handlers::dashboard))
         .route(
@@ -76,6 +95,15 @@ pub fn build_app(state: AppState) -> Router {
         .route("/auth/login", post(handlers::login))
         .route("/auth/logout", post(handlers::logout))
         .route("/auth/me", get(handlers::me))
+        .route(
+            "/auth/avatar",
+            get(handlers::get_avatar)
+                .post(handlers::upload_avatar)
+                .delete(handlers::delete_avatar)
+                .layer(DefaultBodyLimit::max(
+                    avatars::MAX_AVATAR_BYTES + 64 * 1024,
+                )),
+        )
         // Admin dashboard
         .route("/admin/dashboard", get(handlers::dashboard))
         // Admin referrals
@@ -129,7 +157,10 @@ pub fn build_app(state: AppState) -> Router {
             "/admin/carers",
             get(handlers::list_carers).post(handlers::create_carer),
         )
-        .route("/admin/carers/{identifier}", patch(handlers::update_carer))
+        .route(
+            "/admin/carers/{identifier}",
+            patch(handlers::update_carer).delete(handlers::delete_carer),
+        )
         .route(
             "/admin/carers/{identifier}/invite",
             post(handlers::resend_carer_invite),
@@ -155,7 +186,13 @@ pub fn build_app(state: AppState) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
         .allow_credentials(true)
-        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers([header::CONTENT_TYPE, header::ACCEPT, header::AUTHORIZATION]);
 
     Router::new()

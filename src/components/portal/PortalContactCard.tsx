@@ -1,12 +1,17 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { ChangeEvent, FormEvent, useRef, useState } from "react";
 import {
   ApiError,
   errorMessage,
+  portalRemoveAvatar,
   portalUpdateContact,
+  portalUploadAvatar,
   type PortalContact,
+  type PortalUser,
 } from "@/lib/portal";
+import { AVATAR_ACCEPT, avatarImageSrc, validateAvatarFile } from "@/lib/avatar";
+import UserAvatar from "./UserAvatar";
 import {
   FieldError,
   FormAlert,
@@ -18,23 +23,79 @@ import PortalIcon from "./icons";
 
 interface PortalContactCardProps {
   contact: PortalContact;
+  avatarVersion?: number;
   onUpdated: (contact: PortalContact, message: string) => void;
+  onAvatarUpdated: (user: PortalUser, message: string) => void;
   onUnauthorized: () => void;
   idPrefix?: string;
 }
 
 export default function PortalContactCard({
   contact,
+  avatarVersion = 0,
   onUpdated,
+  onAvatarUpdated,
   onUnauthorized,
   idPrefix = "portal-contact",
 }: PortalContactCardProps) {
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
   const [phone, setPhone] = useState(contact.phone);
   const [suburb, setSuburb] = useState(contact.suburb);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState<"upload" | "remove" | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+
+  const avatarSrc = avatarImageSrc(contact.avatarUrl, avatarVersion);
+
+  const handlePhotoFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || photoBusy) return;
+    setPhotoError(null);
+    const validationError = validateAvatarFile(file);
+    if (validationError) {
+      setPhotoError(validationError);
+      return;
+    }
+    setPhotoBusy("upload");
+    try {
+      const user = await portalUploadAvatar(file);
+      onAvatarUpdated(user, "Profile photo updated.");
+    } catch (caught: unknown) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setPhotoError(
+        caught instanceof ApiError && caught.fields.avatar
+          ? caught.fields.avatar
+          : errorMessage(caught),
+      );
+    } finally {
+      setPhotoBusy(null);
+    }
+  };
+
+  const handlePhotoRemove = async () => {
+    if (photoBusy) return;
+    setPhotoError(null);
+    setPhotoBusy("remove");
+    try {
+      const user = await portalRemoveAvatar();
+      onAvatarUpdated(user, "Profile photo removed.");
+    } catch (caught: unknown) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setPhotoError(errorMessage(caught));
+    } finally {
+      setPhotoBusy(null);
+    }
+  };
 
   const startEditing = () => {
     setPhone(contact.phone);
@@ -87,7 +148,7 @@ export default function PortalContactCard({
   return (
     <section
       aria-labelledby={`${idPrefix}-heading`}
-      className="rounded-xl border border-[#e1e5e1] bg-white p-5"
+      className="rounded-xl border border-[#e3e7e4] bg-white p-5"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -113,11 +174,71 @@ export default function PortalContactCard({
         )}
       </div>
 
+      <div className="mt-4 rounded-xl border border-[#e1e9e5] bg-[#f6f9f7] p-3.5">
+        <div className="flex items-center gap-3.5">
+          <div className="relative">
+            <UserAvatar
+              name={contact.name}
+              src={avatarSrc}
+              className="h-14 w-14 text-[16px]"
+              toneClassName="bg-[#14544c] text-white"
+            />
+            {photoBusy === "upload" && (
+              <span className="absolute inset-0 flex items-center justify-center rounded-full bg-[#0b1f1d]/50">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/35 border-t-white" />
+              </span>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[12.5px] font-semibold text-[#23352f]">
+              Profile photo
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#74827c]">
+              JPEG, PNG or WebP · 2 MB max
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept={AVATAR_ACCEPT}
+                className="sr-only"
+                onChange={handlePhotoFile}
+              />
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={Boolean(photoBusy)}
+                className="inline-flex h-8 touch-manipulation cursor-pointer items-center justify-center rounded-lg border border-[#d5dbd6] bg-white px-2.5 text-[11.5px] font-semibold text-[#23352f] transition-colors hover:bg-[#f4f6f4] disabled:cursor-default disabled:opacity-60"
+              >
+                {photoBusy === "upload" ? "Uploading..." : contact.avatarUrl ? "Change photo" : "Upload photo"}
+              </button>
+              {contact.avatarUrl && (
+                <button
+                  type="button"
+                  onClick={handlePhotoRemove}
+                  disabled={Boolean(photoBusy)}
+                  className="inline-flex h-8 touch-manipulation cursor-pointer items-center justify-center rounded-lg px-2 text-[11.5px] font-semibold text-[#8f2d21] transition-colors hover:bg-[#fdf1f0] disabled:cursor-default disabled:opacity-60"
+                >
+                  {photoBusy === "remove" ? "Removing..." : "Remove"}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        {photoError && (
+          <p
+            role="alert"
+            className="mt-2.5 rounded-lg border border-[#f3d4d0] bg-[#fdf1f0] px-3 py-2 text-[11.5px] text-[#912018]"
+          >
+            {photoError}
+          </p>
+        )}
+      </div>
+
       {editing ? (
         <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
-          <p className="rounded-lg border border-[#dbe6e1] bg-[#f3f8f5] px-3 py-2.5 text-[11.5px] leading-relaxed text-[#496059]">
-            Updates to your phone number and location are shared with our care
-            team.
+          <p className="rounded-lg border border-[#dbe6e1] bg-[#f3f8f5] px-3 py-2.5 text-[11.5px] text-[#496059]">
+            Shared with your care team.
           </p>
 
           <div>

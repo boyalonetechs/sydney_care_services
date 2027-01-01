@@ -1,5 +1,6 @@
 pub mod appointments;
 pub mod auth;
+pub mod avatars;
 pub mod carers;
 pub mod catalog;
 pub mod clients;

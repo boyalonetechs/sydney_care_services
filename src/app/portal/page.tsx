@@ -13,32 +13,25 @@ function apiBaseUrl() {
 
 function DashboardLoading() {
   return (
-    <div className="min-h-screen bg-[#f4f5f2]">
+    <div className="min-h-screen bg-[#f6f7f5]">
       <div className="md:hidden">
         <div
-          className="bg-[#123f3b] px-5 pb-5"
-          style={{ paddingTop: "max(0.9rem, env(safe-area-inset-top))" }}
+          className="border-b border-[#e3e7e4] bg-white px-4 pb-4"
+          style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
         >
           <div className="mx-auto max-w-[560px]">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="h-9 w-9 animate-pulse rounded-lg bg-white/10" />
-                <div className="space-y-1.5">
-                  <div className="h-4 w-24 animate-pulse rounded bg-white/15" />
-                  <div className="h-2 w-16 animate-pulse rounded bg-white/10" />
-                </div>
-              </div>
-              <div className="h-9 w-20 animate-pulse rounded-lg bg-white/10" />
+              <div className="h-4 w-28 animate-pulse rounded bg-[#e7ebe7]" />
+              <div className="h-9 w-20 animate-pulse rounded-lg bg-[#eef0ee]" />
             </div>
-            <div className="mt-5 space-y-2">
-              <div className="h-2.5 w-20 animate-pulse rounded bg-white/15" />
-              <div className="h-7 w-48 animate-pulse rounded-lg bg-white/15" />
-              <div className="h-3 w-64 animate-pulse rounded bg-white/10" />
+            <div className="mt-4 space-y-2">
+              <div className="h-2.5 w-20 animate-pulse rounded bg-[#edf0ed]" />
+              <div className="h-6 w-48 animate-pulse rounded bg-[#e7ebe7]" />
             </div>
           </div>
         </div>
         <div className="mx-auto max-w-[560px] space-y-4 px-4 pt-4">
-          <div className="h-[210px] animate-pulse rounded-2xl border border-[#e1e5e1] bg-white" />
+          <div className="h-[210px] animate-pulse rounded-xl border border-[#e3e7e4] bg-white" />
           <div className="grid grid-cols-2 gap-3">
             <div className="h-[52px] animate-pulse rounded-xl bg-[#e7ebe7]" />
             <div className="h-[52px] animate-pulse rounded-xl bg-white" />
@@ -70,12 +63,12 @@ function DashboardLoading() {
           <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_350px]">
             <div className="space-y-4">
               <div className="h-5 w-36 animate-pulse rounded bg-[#e4e8e4]" />
-              <div className="h-40 animate-pulse rounded-xl border border-[#e8ebe8] bg-white" />
-              <div className="h-40 animate-pulse rounded-xl border border-[#e8ebe8] bg-white" />
+              <div className="h-40 animate-pulse rounded-xl border border-[#e3e7e4] bg-white" />
+              <div className="h-40 animate-pulse rounded-xl border border-[#e3e7e4] bg-white" />
             </div>
             <div className="space-y-5">
-              <div className="h-[300px] animate-pulse rounded-xl border border-[#e8ebe8] bg-white" />
-              <div className="h-[130px] animate-pulse rounded-xl border border-[#e8ebe8] bg-white" />
+              <div className="h-[300px] animate-pulse rounded-xl border border-[#e3e7e4] bg-white" />
+              <div className="h-[130px] animate-pulse rounded-xl border border-[#e3e7e4] bg-white" />
             </div>
           </div>
         </div>
@@ -112,6 +105,7 @@ async function PortalGate() {
       suburb: string;
       email_verified: boolean;
       client_linked: boolean;
+      avatar_url: string | null;
     };
   } | null;
 
@@ -128,6 +122,7 @@ async function PortalGate() {
     suburb: data.user.suburb,
     emailVerified: data.user.email_verified,
     clientLinked: data.user.client_linked,
+    avatarUrl: data.user.avatar_url ?? null,
   };
 
   return <PortalDashboard initialUser={user} />;

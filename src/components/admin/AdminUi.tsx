@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
 import type {
   AppointmentStatus,
   ClientStatus,
@@ -36,32 +38,49 @@ const AVATAR_SIZES = {
   md: "h-8 w-8 text-[10.5px] lg:h-7 lg:w-7 lg:text-[9.5px] xl:h-8 xl:w-8 xl:text-[10.5px]",
   lg: "h-10 w-10 text-[12px] lg:h-9 lg:w-9 lg:text-[11px] xl:h-10 xl:w-10 xl:text-[12px]",
   xl: "h-12 w-12 text-[14px] lg:h-10 lg:w-10 lg:text-[12px] xl:h-12 xl:w-12 xl:text-[14px]",
+  profile: "h-16 w-16 text-[18px]",
 } as const;
 
 export function Avatar({
   name,
+  src,
   size = "md",
   className,
+  toneClassName,
 }: {
   name: string;
+  src?: string | null;
   size?: keyof typeof AVATAR_SIZES;
   className?: string;
+  toneClassName?: string;
 }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
   const toneIndex =
     Array.from(name).reduce((total, char) => total + char.charCodeAt(0), 0) %
     AVATAR_TONES.length;
+  const showImage = Boolean(src) && failedSrc !== src;
 
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full font-semibold tracking-[0.01em]",
-        AVATAR_TONES[toneIndex],
+        "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold tracking-[0.01em]",
+        toneClassName ?? AVATAR_TONES[toneIndex],
         AVATAR_SIZES[size],
         className,
       )}
     >
-      {initialsOf(name)}
+      {showImage ? (
+        <img
+          src={src ?? undefined}
+          alt=""
+          className="h-full w-full object-cover"
+          onError={() => setFailedSrc(src ?? null)}
+        />
+      ) : (
+        initialsOf(name)
+      )}
     </span>
   );
 }

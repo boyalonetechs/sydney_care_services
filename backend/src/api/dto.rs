@@ -214,6 +214,7 @@ pub struct AuthUserDto {
     pub email: String,
     pub role: String,
     pub role_label: String,
+    pub avatar_url: Option<String>,
 }
 
 pub fn auth_user_dto(user: StaffUser) -> AuthUserDto {
@@ -228,6 +229,9 @@ pub fn auth_user_dto(user: StaffUser) -> AuthUserDto {
         email: user.email,
         role: user.role,
         role_label: role_label.to_string(),
+        avatar_url: user
+            .has_avatar
+            .then(|| "/api/v1/auth/avatar".to_string()),
     }
 }
 
@@ -1090,6 +1094,14 @@ pub struct AdminCarerResponse {
     pub email_queued: bool,
 }
 
+#[derive(Debug, Serialize)]
+pub struct DeleteCarerResponse {
+    pub deleted: bool,
+    pub id: Uuid,
+    pub unassigned_clients: i64,
+    pub unassigned_appointments: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ServiceDemandDto {
     pub slug: String,
@@ -1260,6 +1272,7 @@ pub struct PortalUserDto {
     pub suburb: String,
     pub email_verified: bool,
     pub client_linked: bool,
+    pub avatar_url: Option<String>,
 }
 
 pub fn portal_user_dto(account: &ClientAccount) -> PortalUserDto {
@@ -1274,6 +1287,9 @@ pub fn portal_user_dto(account: &ClientAccount) -> PortalUserDto {
         suburb: account.suburb.clone(),
         email_verified: account.email_verified_at.is_some(),
         client_linked: account.client_id.is_some(),
+        avatar_url: account
+            .has_avatar
+            .then(|| "/api/v1/portal/auth/avatar".to_string()),
     }
 }
 
@@ -1298,6 +1314,7 @@ pub struct PortalContactDto {
     pub client_linked: bool,
     pub client_since_label: Option<String>,
     pub service_name: Option<String>,
+    pub avatar_url: Option<String>,
 }
 
 pub fn portal_contact_dto(record: ContactRecord, tz: Tz) -> PortalContactDto {
@@ -1316,6 +1333,9 @@ pub fn portal_contact_dto(record: ContactRecord, tz: Tz) -> PortalContactDto {
             .client_since
             .map(|value| format!("Client since {}", value.with_timezone(&tz).format("%B %Y"))),
         service_name: record.service_name,
+        avatar_url: record
+            .has_avatar
+            .then(|| "/api/v1/portal/auth/avatar".to_string()),
     }
 }
 
@@ -1486,6 +1506,7 @@ pub struct TeamUserDto {
     pub role: String,
     pub email: Option<String>,
     pub first_name: String,
+    pub avatar_url: Option<String>,
 }
 
 impl From<TeamMember> for TeamUserDto {
@@ -1497,6 +1518,9 @@ impl From<TeamMember> for TeamUserDto {
             role: member.role,
             email: member.email,
             first_name,
+            avatar_url: member
+                .has_avatar
+                .then(|| "/api/v1/team/auth/avatar".to_string()),
         }
     }
 }
@@ -1529,6 +1553,7 @@ pub struct TeamAppointmentDto {
     pub status: String,
     pub status_label: String,
     pub can_respond: bool,
+    pub notes: Option<String>,
 }
 
 pub fn team_appointment_dto(
@@ -1557,6 +1582,7 @@ pub fn team_appointment_dto(
         status: record.status,
         status_label,
         can_respond,
+        notes: record.notes,
     }
 }
 

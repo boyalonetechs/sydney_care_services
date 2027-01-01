@@ -36,7 +36,7 @@ export function PortalStatusPill({
 }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] leading-none font-semibold ${statusTone(status)}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] leading-none font-semibold ${statusTone(status)}`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
       {label}
@@ -62,7 +62,7 @@ export function UpcomingVisitCard({
 }: UpcomingVisitCardProps) {
   const pendingRequest = appointment.pendingRequest;
   return (
-    <article className="rounded-xl border border-[#e1e5e1] bg-white p-5 transition-colors hover:border-[#cdd6d0]">
+    <article className="rounded-xl border border-[#e3e7e4] bg-white p-5 transition-colors hover:border-[#cdd6d0]">
       <div className="flex gap-4">
         <div className="flex h-fit w-[64px] shrink-0 flex-col items-center rounded-lg border border-[#dbe5e0] bg-[#f1f6f4] px-2 py-2.5 text-center text-[#14544c]">
           <span className="text-[10px] font-semibold tracking-[0.08em] uppercase opacity-70">
@@ -152,9 +152,8 @@ export function UpcomingVisitCard({
                       {pendingRequest.note}
                     </p>
                   )}
-                  <p className="mt-1.5 text-[11.5px] leading-relaxed text-[#857047]">
-                    Our care team will review this request. Your visit stays as
-                    scheduled until we confirm the change with you.
+                  <p className="mt-1.5 text-[11.5px] text-[#857047]">
+                    Your visit stays as scheduled until the change is confirmed.
                   </p>
                 </div>
               </div>
@@ -203,7 +202,7 @@ export function MobileVisitCard({
 
   return (
     <article
-      className={`rounded-2xl border border-[#e1e5e1] bg-white ${
+      className={`rounded-2xl border border-[#e3e7e4] bg-white ${
         featured
           ? "p-4 shadow-[0_8px_24px_rgba(18,63,59,0.08)]"
           : "p-4 shadow-[0_2px_10px_rgba(18,63,59,0.04)]"
@@ -295,9 +294,8 @@ export function MobileVisitCard({
                   {pendingRequest.note}
                 </p>
               )}
-              <p className="mt-1.5 text-[11.5px] leading-relaxed text-[#857047]">
-                Our care team will review this request. Your visit stays as
-                scheduled until we confirm the change with you.
+              <p className="mt-1.5 text-[11.5px] text-[#857047]">
+                Your visit stays as scheduled until the change is confirmed.
               </p>
             </div>
           </div>
@@ -339,7 +337,7 @@ export function MobileVisitPreviewRow({
     <button
       type="button"
       onClick={onOpen}
-      className="flex w-full touch-manipulation cursor-pointer items-center gap-3 rounded-xl border border-[#e1e5e1] bg-white p-3.5 text-left transition active:scale-[0.99] active:bg-[#f8f9f8]"
+      className="flex w-full touch-manipulation cursor-pointer items-center gap-3 rounded-xl border border-[#e3e7e4] bg-white p-3.5 text-left transition active:scale-[0.99] active:bg-[#f8f9f8]"
     >
       <span className="flex h-[46px] w-[44px] shrink-0 flex-col items-center justify-center rounded-lg border border-[#dbe5e0] bg-[#f1f6f4] text-[#14544c]">
         <span className="text-[8.5px] font-semibold tracking-[0.08em] uppercase opacity-70">

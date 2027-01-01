@@ -10,6 +10,8 @@ import type {
 } from "@/lib/portal";
 import PortalContactCard from "./PortalContactCard";
 import PortalIcon, { type PortalIconName } from "./icons";
+import UserAvatar from "./UserAvatar";
+import { avatarImageSrc } from "@/lib/avatar";
 import {
   MobileVisitCard,
   MobileVisitPreviewRow,
@@ -33,6 +35,8 @@ interface PortalMobileDashboardProps {
   ) => void;
   onBook: () => void;
   onContactUpdated: (contact: PortalContact, message: string) => void;
+  onAvatarUpdated: (user: PortalUser, message: string) => void;
+  avatarVersion: number;
   onUnauthorized: () => void;
 }
 
@@ -43,28 +47,18 @@ const MOBILE_NAV: { key: MobileTab; label: string; icon: PortalIconName }[] = [
   { key: "help", label: "Help", icon: "help" },
 ];
 
-function initialsOf(name: string) {
-  const parts = name
-    .replace(/[^A-Za-z\s'-]/g, "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 0) return "SC";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
 
 function MobileSkeleton() {
   return (
     <div aria-busy="true" aria-live="polite" className="space-y-4">
       <span className="sr-only">Loading your client portal...</span>
-      <div className="h-[210px] animate-pulse rounded-2xl border border-[#e1e5e1] bg-white" />
+      <div className="h-[210px] animate-pulse rounded-2xl border border-[#e3e7e4] bg-white" />
       <div className="grid grid-cols-2 gap-3">
         <div className="h-[54px] animate-pulse rounded-xl bg-[#e7ebe7]" />
         <div className="h-[54px] animate-pulse rounded-xl bg-white" />
       </div>
-      <div className="h-[66px] animate-pulse rounded-xl border border-[#e1e5e1] bg-white" />
-      <div className="h-[120px] animate-pulse rounded-xl border border-[#e1e5e1] bg-white/80" />
+      <div className="h-[66px] animate-pulse rounded-xl border border-[#e3e7e4] bg-white" />
+      <div className="h-[120px] animate-pulse rounded-xl border border-[#e3e7e4] bg-white/80" />
     </div>
   );
 }
@@ -81,7 +75,7 @@ function MobileErrorCard({
   onLogout: () => void;
 }) {
   return (
-    <section className="rounded-2xl border border-[#e1e5e1] bg-white p-6 text-center">
+    <section className="rounded-2xl border border-[#e3e7e4] bg-white p-6 text-center">
       <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-lg border border-[#f3d4d0] bg-[#fdf1f0] text-[#a1281e]">
         <PortalIcon name="alert" className="h-5 w-5" />
       </span>
@@ -132,9 +126,7 @@ function MobileUnlinkedNotice() {
             Your account is ready to book
           </h2>
           <p className="mt-1 text-[12px] leading-relaxed text-[#7a5e26]">
-            We haven&apos;t found an existing care record for this email yet.
-            You can request an appointment now and we&apos;ll link it to your
-            account, or contact our team if you already receive support.
+            Request a visit and we&apos;ll link it to your care record.
           </p>
           <Link
             href="/contact"
@@ -151,15 +143,15 @@ function MobileUnlinkedNotice() {
 
 function MobileEmptyNextVisit({ onBook }: { onBook: () => void }) {
   return (
-    <section className="rounded-2xl border border-[#e1e5e1] bg-white p-5 text-center shadow-[0_4px_16px_rgba(18,63,59,0.04)]">
+    <section className="rounded-2xl border border-[#e3e7e4] bg-white p-5 text-center shadow-[0_4px_16px_rgba(18,63,59,0.04)]">
       <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-lg border border-[#dbe5e0] bg-[#f1f6f4] text-[#14544c]">
         <PortalIcon name="calendar" className="h-5 w-5" />
       </span>
       <h2 className="mt-3 text-[17px] leading-tight font-semibold tracking-[-0.015em] text-[#13231e]">
         No upcoming visits
       </h2>
-      <p className="mx-auto mt-1.5 max-w-[290px] text-[12.5px] leading-relaxed text-[#6b7872]">
-        Book an appointment and our care team will confirm the time with you.
+      <p className="mt-1.5 text-[12.5px] text-[#6b7872]">
+        Book a visit with our care team.
       </p>
       <button
         type="button"
@@ -181,7 +173,7 @@ function MobileEmptyNextVisit({ onBook }: { onBook: () => void }) {
 
 function MobilePrivacyCard() {
   return (
-    <section className="rounded-xl border border-[#e1e5e1] bg-white p-4">
+    <section className="rounded-xl border border-[#e3e7e4] bg-white p-4">
       <div className="flex items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#dbe6e1] bg-[#f1f6f4] text-[#14544c]">
           <PortalIcon name="shield" className="h-4 w-4" />
@@ -191,9 +183,7 @@ function MobilePrivacyCard() {
             Privacy and access
           </h2>
           <p className="mt-1 text-[11.5px] leading-relaxed text-[#5c6b65]">
-            This portal shows your visit schedule and contact details only.
-            Private care notes stay with your care team and are never shown
-            here.
+            Only your visit schedule and contact details are shown here.
           </p>
         </div>
       </div>
@@ -211,13 +201,13 @@ function MobileAccountLinks({
   return (
     <section
       aria-label="Account and website"
-      className="overflow-hidden rounded-xl border border-[#e1e5e1] bg-white"
+      className="overflow-hidden rounded-xl border border-[#e3e7e4] bg-white"
     >
       <Link
         href="/"
         className="flex items-center gap-3 px-4 py-3.5 transition active:bg-[#f8f9f8]"
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e1e5e1] bg-[#f6f7f6] text-[#56645e]">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e3e7e4] bg-[#f6f7f6] text-[#56645e]">
           <PortalIcon name="external" className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1 text-[13px] font-semibold text-[#23352f]">
@@ -334,7 +324,7 @@ function MobileHomeView({
 
       <MobilePrivacyCard />
 
-      <section className="flex items-center justify-between gap-3 rounded-xl border border-[#e1e5e1] bg-white p-4">
+      <section className="flex items-center justify-between gap-3 rounded-xl border border-[#e3e7e4] bg-white p-4">
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#dbe6e1] bg-[#f1f6f4] text-[#14544c]">
             <PortalIcon name="help" className="h-4 w-4" />
@@ -344,7 +334,7 @@ function MobileHomeView({
               Need a hand?
             </p>
             <p className="mt-0.5 truncate text-[11.5px] text-[#74827c]">
-              Visit changes, account help and support.
+              Visit changes and account support.
             </p>
           </div>
         </div>
@@ -381,7 +371,7 @@ function MobileVisitsView({
       <div
         role="group"
         aria-label="Visit list"
-        className="flex items-center gap-1 rounded-xl border border-[#e1e5e1] bg-white p-1"
+        className="flex items-center gap-1 rounded-xl border border-[#e3e7e4] bg-white p-1"
       >
         <button
           type="button"
@@ -454,9 +444,8 @@ function MobileVisitsView({
             <p className="mt-3 text-[14px] font-semibold text-[#23352f]">
               No upcoming visits
             </p>
-            <p className="mx-auto mt-1 max-w-[270px] text-[12px] leading-relaxed text-[#6b7872]">
-              Book an appointment and our care team will confirm the time with
-              you.
+            <p className="mt-1 text-[12px] text-[#6b7872]">
+              Book a visit with our care team.
             </p>
             <button
               type="button"
@@ -476,7 +465,7 @@ function MobileVisitsView({
         )
       ) : data.past.length > 0 ? (
         <div className="mt-4">
-          <ul className="divide-y divide-[#edf0ed] overflow-hidden rounded-xl border border-[#e1e5e1] bg-white">
+          <ul className="divide-y divide-[#edf0ed] overflow-hidden rounded-xl border border-[#e3e7e4] bg-white">
             {visiblePast.map((appointment) => (
               <PastVisitRow key={appointment.id} appointment={appointment} />
             ))}
@@ -501,14 +490,14 @@ function MobileVisitsView({
         </div>
       ) : (
         <div className="mt-4 rounded-2xl border border-dashed border-[#cfd7d1] bg-white px-5 py-8 text-center">
-          <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-lg border border-[#e1e5e1] bg-[#f5f7f5] text-[#5b6963]">
+          <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-lg border border-[#e3e7e4] bg-[#f5f7f5] text-[#5b6963]">
             <PortalIcon name="clock" className="h-5 w-5" />
           </span>
           <p className="mt-3 text-[14px] font-semibold text-[#23352f]">
             No past visits yet
           </p>
-          <p className="mx-auto mt-1 max-w-[270px] text-[12px] leading-relaxed text-[#6b7872]">
-            Completed and cancelled visits will appear here.
+          <p className="mt-1 text-[12px] text-[#6b7872]">
+            Past visits will appear here.
           </p>
         </div>
       )}
@@ -522,6 +511,8 @@ function MobileDetailsView({
   signingOut,
   onLogout,
   onContactUpdated,
+  onAvatarUpdated,
+  avatarVersion,
   onUnauthorized,
 }: {
   initialUser: PortalUser;
@@ -529,17 +520,23 @@ function MobileDetailsView({
   signingOut: boolean;
   onLogout: () => void;
   onContactUpdated: (contact: PortalContact, message: string) => void;
+  onAvatarUpdated: (user: PortalUser, message: string) => void;
+  avatarVersion: number;
   onUnauthorized: () => void;
 }) {
   const displayName = data.contact.name || initialUser.name;
+  const avatarSrc = avatarImageSrc(data.contact.avatarUrl, avatarVersion);
 
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border border-[#e1e5e1] bg-white p-4">
+      <section className="rounded-xl border border-[#e3e7e4] bg-white p-4">
         <div className="flex items-center gap-3.5">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#14544c] text-[14px] font-semibold text-white">
-            {initialsOf(displayName)}
-          </span>
+          <UserAvatar
+            name={displayName}
+            src={avatarSrc}
+            className="h-12 w-12 text-[14px]"
+            toneClassName="bg-[#14544c] text-white"
+          />
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-[17px] font-semibold tracking-[-0.015em] text-[#13231e]">
               {displayName}
@@ -568,8 +565,10 @@ function MobileDetailsView({
 
       <PortalContactCard
         contact={data.contact}
+        avatarVersion={avatarVersion}
         idPrefix="portal-contact-mobile"
         onUpdated={onContactUpdated}
+        onAvatarUpdated={onAvatarUpdated}
         onUnauthorized={onUnauthorized}
       />
 
@@ -590,16 +589,15 @@ function MobileHelpView({
 }) {
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border border-[#e1e5e1] bg-white p-5">
+      <section className="rounded-xl border border-[#e3e7e4] bg-white p-5">
         <span className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#dbe6e1] bg-[#f1f6f4] text-[#14544c]">
           <PortalIcon name="help" className="h-5 w-5" />
         </span>
         <h2 className="mt-3.5 text-[19px] leading-tight font-semibold tracking-[-0.015em] text-[#13231e]">
           How can we help?
         </h2>
-        <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#5c6b65]">
-          Our care team can help with visit changes, account questions or
-          anything else you need.
+        <p className="mt-1.5 text-[12.5px] text-[#5c6b65]">
+          Contact our care team for visit changes or account help.
         </p>
         <Link
           href="/contact"
@@ -616,9 +614,8 @@ function MobileHelpView({
           <PortalIcon name="calendar" className="h-4 w-4 text-[#14544c]" />
           Book an appointment
         </button>
-        <p className="mt-3 text-center text-[11px] leading-relaxed text-[#7b8781]">
-          For urgent concerns, please contact our team directly rather than
-          waiting for a portal request.
+        <p className="mt-3 text-center text-[11px] text-[#7b8781]">
+          For urgent concerns, contact our team directly.
         </p>
       </section>
 
@@ -639,12 +636,18 @@ export default function PortalMobileDashboard({
   onRequestChange,
   onBook,
   onContactUpdated,
+  onAvatarUpdated,
+  avatarVersion,
   onUnauthorized,
 }: PortalMobileDashboardProps) {
   const [mobileTab, setMobileTab] = useState<MobileTab>("home");
 
   const displayName = data?.contact.name || initialUser.name;
   const firstName = data?.contact.firstName || initialUser.firstName;
+  const headerAvatarUrl = data
+    ? data.contact.avatarUrl
+    : initialUser.avatarUrl;
+  const headerAvatarSrc = avatarImageSrc(headerAvatarUrl, avatarVersion);
   const pendingRequestCount = data
     ? data.upcoming.filter((appointment) => appointment.pendingRequest).length
     : 0;
@@ -656,68 +659,28 @@ export default function PortalMobileDashboard({
 
   const header =
     mobileTab === "home"
-      ? {
-          eyebrow: "Client portal",
-          title: `Welcome back, ${firstName}`,
-          subtitle:
-            "Review your visits, request appointments and keep your details current.",
-        }
+      ? { eyebrow: "Overview", title: `Welcome back, ${firstName}` }
       : mobileTab === "visits"
-        ? {
-            eyebrow: "Your schedule",
-            title: "Your visits",
-            subtitle:
-              "Upcoming appointments and visit history at a glance.",
-          }
+        ? { eyebrow: "Your schedule", title: "Your visits" }
         : mobileTab === "details"
-          ? {
-              eyebrow: "Account",
-              title: "Your details",
-              subtitle:
-                "Keep your contact information up to date for our care team.",
-            }
-          : {
-              eyebrow: "Support",
-              title: "Help and support",
-              subtitle:
-                "Visit changes, account questions or anything else — our team is here.",
-            };
+          ? { eyebrow: "Account", title: "Your details" }
+          : { eyebrow: "Support", title: "Help and support" };
 
   return (
     <div className="md:hidden">
-      <header className="bg-[#123f3b] text-white">
+      <header className="sticky top-0 z-30 border-b border-[#e3e7e4] bg-white">
         <div
-          className="mx-auto w-full max-w-[560px] px-5 pb-5"
-          style={{ paddingTop: "max(0.9rem, env(safe-area-inset-top))" }}
+          className="mx-auto w-full max-w-[560px] px-4 pb-4"
+          style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
         >
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => selectTab("home")}
-              aria-label="Sydney Care client portal home"
-              className="flex touch-manipulation items-center gap-2.5 text-left"
+              aria-label="Client portal home"
+              className="touch-manipulation text-left text-[14px] font-semibold tracking-[-0.01em] text-[#13231e]"
             >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10">
-                <svg viewBox="0 0 44 48" className="h-[22px] w-[20px]" fill="none">
-                  <circle cx="15" cy="11" r="4.5" fill="#f4f6f4" />
-                  <path
-                    d="M5 17C8 24 14 27 22 25C25 24 28 21 30 18C27 25 20 29 13 28C8 27 5 22 5 17Z"
-                    fill="#f4f6f4"
-                  />
-                  <path
-                    d="M32 14C26 21 20 31 18 44H24C25 33 29 23 35 16L32 14Z"
-                    fill="#9bb8ab"
-                  />
-                </svg>
-              </span>
-              <span className="flex flex-col leading-none">
-                <span className="text-[17px] font-semibold tracking-[-0.02em] text-white">
-                  Sydney Care
-                </span>
-                <span className="mt-1 text-[8.5px] font-semibold tracking-[0.12em] text-white/55 uppercase">
-                  Client portal
-                </span>
-              </span>
+              Client portal
             </button>
 
             <div className="flex items-center gap-2">
@@ -725,7 +688,7 @@ export default function PortalMobileDashboard({
                 <button
                   type="button"
                   onClick={onBook}
-                  className="inline-flex h-9 touch-manipulation cursor-pointer items-center gap-1.5 rounded-lg bg-white/10 px-2.5 text-[11.5px] font-semibold text-white transition active:scale-[0.97] active:bg-white/15"
+                  className="inline-flex h-9 touch-manipulation cursor-pointer items-center gap-1.5 rounded-lg bg-[#14544c] px-2.5 text-[11.5px] font-semibold text-white transition active:scale-[0.97] active:bg-[#0f423c]"
                 >
                   <PortalIcon name="calendar" className="h-3.5 w-3.5" />
                   Book
@@ -736,30 +699,32 @@ export default function PortalMobileDashboard({
                 onClick={() => selectTab("details")}
                 disabled={!data}
                 aria-label="Open your details"
-                className={`flex h-9 w-9 touch-manipulation items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold text-white transition active:scale-95 disabled:opacity-60 ${
-                  mobileTab === "details" ? "ring-2 ring-white/40" : ""
+                className={`flex h-9 w-9 touch-manipulation items-center justify-center rounded-full border border-[#e3e7e4] bg-white text-[11px] font-semibold transition active:scale-95 disabled:opacity-60 ${
+                  mobileTab === "details" ? "ring-2 ring-[#14544c]/25" : ""
                 }`}
               >
-                {initialsOf(displayName)}
+                <UserAvatar
+                  name={displayName}
+                  src={headerAvatarSrc}
+                  className="h-9 w-9 text-[11px]"
+                  toneClassName="bg-[#14544c] text-white"
+                />
               </button>
             </div>
           </div>
 
-          <div className="mt-5">
-            <p className="text-[10px] font-semibold tracking-[0.1em] text-white/55 uppercase">
+          <div className="mt-4">
+            <p className="text-[9.5px] font-semibold tracking-[0.1em] text-[#74827c] uppercase">
               {header.eyebrow}
             </p>
-            <h1 className="mt-1.5 max-w-[330px] text-[24px] leading-[1.15] font-semibold tracking-[-0.02em] text-white">
+            <h1 className="mt-1 text-[22px] leading-tight font-semibold tracking-[-0.02em] text-[#13231e]">
               {header.title}
             </h1>
-            <p className="mt-1.5 max-w-[350px] text-[12.5px] leading-relaxed text-white/65">
-              {header.subtitle}
-            </p>
           </div>
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto w-full max-w-[560px] bg-[#f4f5f2] px-4 pt-4 pb-[calc(6.5rem_+_env(safe-area-inset-bottom))]">
+      <main className="relative z-10 mx-auto w-full max-w-[560px] bg-[#f6f7f5] px-4 pt-4 pb-[calc(6.5rem_+_env(safe-area-inset-bottom))]">
         {loading && !data ? (
           <MobileSkeleton />
         ) : loadError && !data ? (
@@ -793,6 +758,8 @@ export default function PortalMobileDashboard({
                 signingOut={signingOut}
                 onLogout={onLogout}
                 onContactUpdated={onContactUpdated}
+                onAvatarUpdated={onAvatarUpdated}
+                avatarVersion={avatarVersion}
                 onUnauthorized={onUnauthorized}
               />
             )}
@@ -810,7 +777,7 @@ export default function PortalMobileDashboard({
       {data && (
         <nav
           aria-label="Portal sections"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e1e5e1] bg-white/95 shadow-[0_-6px_24px_rgba(18,63,59,0.06)] backdrop-blur-xl"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e3e7e4] bg-white/95 shadow-[0_-6px_24px_rgba(18,63,59,0.06)] backdrop-blur-xl"
         >
           <div
             className="mx-auto grid w-full max-w-[560px] grid-cols-4 gap-1 px-3 pt-1.5"
